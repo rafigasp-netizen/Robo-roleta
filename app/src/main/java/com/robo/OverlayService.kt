@@ -40,7 +40,6 @@ class OverlayService : Service() {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
             val notif = NotificationCompat.Builder(this, "robo").setContentTitle("Robô ativo").setContentText("Lendo a tela").setSmallIcon(android.R.drawable.ic_menu_info_details).build()
             if (Build.VERSION.SDK_INT >= 29) startForeground(1, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) else startForeground(1, notif)
-
             val code = intent?.getIntExtra("code", -1) ?: -1
             val data = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra("data", Intent::class.java) else intent?.getParcelableExtra("data")
             if (data != null) {
@@ -57,17 +56,16 @@ class OverlayService : Service() {
         try {
             wm = getSystemService(WINDOW_SERVICE) as WindowManager
             view = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#E60B0B1A")); setPadding(16, 16, 16, 16) }
-            val topo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val lbl = TextView(this).apply { text = "ROBÔ | Game shows"; setTextColor(Color.WHITE); textSize = 16f }
             val btnSair = Button(this).apply { text = "Sair" }
             btnSair.setOnClickListener { stopSelf() }
-            topo.addView(lbl, LinearLayout.LayoutParams(0, -2, 1f)); topo.addView(btnSair)
-            view.addView(topo)
+            view.addView(lbl)
+            view.addView(btnSair)
             txtUlt = TextView(this).apply { text = "ULT: ---"; setTextColor(Color.WHITE); textSize = 18f }
             txtStats = TextView(this).apply { text = "GREEN 0 RED 0 ACERTO 0%\nG1 0 G2 0 G3 0\nTEND: ---\nENT: 0 1 2 3 6"; setTextColor(Color.WHITE); textSize = 14f }
             txtTabela = TextView(this).apply { text = "C3: ---\nC2: ---\nC1: ---"; setTextColor(Color.WHITE); textSize = 14f }
             view.addView(txtUlt); view.addView(txtStats); view.addView(txtTabela)
-            val params = WindowManager.LayoutParams(1000, WindowManager.LayoutParams.WRAP_CONTENT,
+            val params = WindowManager.LayoutParams(750, WindowManager.LayoutParams.WRAP_CONTENT,
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 10; y = 150 }
             wm.addView(view, params)
@@ -99,8 +97,12 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val bmpTopo = Bitmap.createBitmap(bmpFull, 0, 0, bmpFull.width, (bmpFull.height * 0.12).toInt())
-            val input = InputImage.fromBitmap(bmpTopo, 0)
+            val x0 = 0
+            val y0 = (bmpFull.height * 0.25).toInt()
+            val wCrop = (bmpFull.width * 0.12).toInt()
+            val hCrop = (bmpFull.height * 0.60).toInt()
+            val bmpHist = Bitmap.createBitmap(bmpFull, x0, y0, wCrop, hCrop)
+            val input = InputImage.fromBitmap(bmpHist, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
                     val lista = extrairNumeros(vt.text)
@@ -138,8 +140,7 @@ class OverlayService : Service() {
 
     fun extrairNumeros(texto: String): List<Int> {
         val out = mutableListOf<Int>()
-        val parte = if (texto.contains("ULT", true)) texto.substringAfter("ULT", texto) else texto
-        val limpo = parte.replace(Regex("[^0-9]"), " ")
+        val limpo = texto.replace(Regex("[^0-9]"), " ")
         for (t in limpo.split(Regex("\\s+")).filter { it.isNotEmpty() }) {
             if (t.length <= 2) { val n = t.toIntOrNull() ?: continue; if (n in 0..36) out.add(n) }
             else { var i = 0; while (i < t.length) { val p = if (i + 2 <= t.length) t.substring(i, i + 2) else t.substring(i); val n = p.toIntOrNull(); if (n != null && n in 0..36) out.add(n); i += 2 } }
