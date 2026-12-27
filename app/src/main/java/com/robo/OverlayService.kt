@@ -105,6 +105,7 @@ class OverlayService : Service() {
             val input = InputImage.fromBitmap(bmpHist, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
+                    handler.post { txtUlt.text = "OCR: " + vt.text.take(100) }
                     val lista = extrairNumeros(vt.text)
                     if (lista.isNotEmpty()) {
                         val novo = lista[0]
