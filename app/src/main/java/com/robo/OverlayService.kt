@@ -36,7 +36,7 @@ class OverlayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val code = intent?.getIntExtra("code", -1) ?: -1
         val data = intent?.getParcelableExtra<Intent>("data")
-        if (code != -1 && data != null) {
+        if (data != null) {
             val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projection = mpm.getMediaProjection(code, data)
             criarOverlay()
