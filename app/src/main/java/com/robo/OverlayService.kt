@@ -47,6 +47,8 @@ class OverlayService : Service() {
                 projection = mpm.getMediaProjection(code, data)
                 criarOverlay()
                 iniciarCaptura()
+            } else {
+                // teste se chegou sem data
             }
         } catch (e: Exception) { e.printStackTrace() }
         return START_NOT_STICKY
@@ -74,14 +76,16 @@ class OverlayService : Service() {
 
     fun iniciarCaptura() {
         try {
+            txtUlt.text = "CAPTURA INICIANDO..."
             val metrics = resources.displayMetrics
             val w = metrics.widthPixels; val h = metrics.heightPixels
             reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
             vdisplay = projection?.createVirtualDisplay("robo", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
+            txtUlt.text = "CAPTURA OK $w x $h"
             handler.postDelayed(object : Runnable {
-                override fun run() { try { lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 2000) }
+                override fun run() { try { lerTela() } catch (e: Exception) { handler.post { txtUlt.text = "ERRO LOOP: " + e.message } }; handler.postDelayed(this, 2000) }
             }, 2000)
-        } catch (e: Exception) { e.printStackTrace() }
+        } catch (e: Exception) { try { txtUlt.text = "ERRO CAPTURA: " + e.message } catch (_: Exception) {} }
     }
 
     fun lerTela() {
