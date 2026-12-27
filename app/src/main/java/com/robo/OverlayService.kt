@@ -18,6 +18,7 @@ import android.view.*
 import android.widget.*
 import androidx.core.app.NotificationCompat
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
@@ -99,7 +100,6 @@ class OverlayService : Service() {
             val lbl = TextView(this).apply { text = "RAFIGASP"; setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER }
             view.addView(lbl)
             val linhaBtn = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            // SITE FIXO: não precisa mais do botão SITE, o site já está embaixo
             btnLeitura = botaoGrande("▶ LER")
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
@@ -134,51 +134,96 @@ class OverlayService : Service() {
             }, handler)
             vdisplay = projection?.createVirtualDisplay("robo", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
             handler.postDelayed(object : Runnable {
-                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 2000) }
+                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 2500) }
             }, 2000)
         } catch (e: Exception) { try { txtUlt.text = "ERRO: " + e.message } catch (_: Exception) {} }
     }
 
     fun lerTela() {
         if (processando) return
-        val img = reader?.acquireLatestImage() ?: return
         processando = true
-        try {
-            val planes = img.planes
-            val buffer = planes[0].buffer
-            val pixelStride = planes[0].pixelStride
-            val rowStride = planes[0].rowStride
-            val rowPadding = rowStride - pixelStride * img.width
-            val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
-            bmpFull.copyPixelsFromBuffer(buffer)
-            img.close()
-            // COLUNA DA ESQUERDA TODA - do jeito que tu marcou de verde
-            val y0 = (bmpFull.height * 0.22).toInt()
-            val hCrop = (bmpFull.height * 0.62).toInt()
-            val wCrop = (bmpFull.width * 0.12).toInt()
-            val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
-            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 3, true)
-            val input = InputImage.fromBitmap(bmpZoom, 0)
-            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
-                .addOnSuccessListener { vt ->
-                    val lista = extrairNumeros(vt.text)
-                    if (lista.isNotEmpty()) {
-                        if (historico.isEmpty() && lista.size > 1) {
-                            // PRIMEIRA LEITURA: pega TODOS de uma vez, do mais velho pro mais novo
-                            for (n in lista.reversed()) { historico.add(n); processarAba3(n) }
-                            atualizar()
-                        } else {
-                            val novo = lista[0]
-                            if (historico.isEmpty() || historico.last() != novo) {
-                                historico.add(novo)
-                                processarAba3(novo)
-                                atualizar()
+        // ESCONDE O OVERLAY ANTES DO PRINT, SENÃO ELE LÊ ELE MESMO
+        try { view.visibility = View.INVISIBLE } catch (_: Exception) {}
+        handler.postDelayed({
+            try {
+                val img = reader?.acquireLatestImage()
+                if (img == null) { processando = false; try { view.visibility = View.VISIBLE } catch (_: Exception) {}; return@postDelayed }
+                try {
+                    val planes = img.planes
+                    val buffer = planes[0].buffer
+                    val pixelStride = planes[0].pixelStride
+                    val rowStride = planes[0].rowStride
+                    val rowPadding = rowStride - pixelStride * img.width
+                    val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
+                    bmpFull.copyPixelsFromBuffer(buffer)
+                    img.close()
+                    // COMEÇA BEM ABAIXO DO OVERLAY, SÓ NA COLUNA DA ROLETA
+                    val y0 = (bmpFull.height * 0.36).toInt()
+                    val hCrop = (bmpFull.height * 0.48).toInt()
+                    val wCrop = (bmpFull.width * 0.12).toInt()
+                    val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
+                    val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 3, true)
+                    val input = InputImage.fromBitmap(bmpZoom, 0)
+                    TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
+                        .addOnSuccessListener { vt ->
+                            val lista = extrairPorLinha(vt)
+                            if (lista.isNotEmpty()) {
+                                if (historico.isEmpty() && lista.size > 1) {
+                                    for (n in lista.reversed()) { historico.add(n); processarAba3(n) }
+                                    atualizar()
+                                } else {
+                                    val novo = lista[0]
+                                    if (historico.isEmpty() || historico.last() != novo) {
+                                        historico.add(novo)
+                                        processarAba3(novo)
+                                        atualizar()
+                                    }
+                                }
                             }
-                        }
+                            processando = false
+                            try { view.visibility = View.VISIBLE } catch (_: Exception) {}
+                        }.addOnFailureListener { processando = false; try { view.visibility = View.VISIBLE } catch (_: Exception) {} }
+                } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {}; try { view.visibility = View.VISIBLE } catch (_: Exception) {} }
+            } catch (e: Exception) { processando = false; try { view.visibility = View.VISIBLE } catch (_: Exception) {} }
+        }, 300)
+    }
+
+    // LÊ LINHA POR LINHA, ORDENADO DE CIMA PRA BAIXO - CADA LINHA É 1 NÚMERO
+    fun extrairPorLinha(vt: Text): List<Int> {
+        val linhas = mutableListOf<Pair<Int, String>>()
+        for (block in vt.textBlocks) {
+            for (line in block.lines) {
+                val top = line.boundingBox?.top ?: 0
+                val txt = line.text.trim().replace(Regex("[^0-9]"), "")
+                if (txt.isNotEmpty()) linhas.add(Pair(top, txt))
+            }
+        }
+        linhas.sortBy { it.first }
+        val out = mutableListOf<Int>()
+        for ((_, t) in linhas) {
+            // Se a linha veio grudada tipo "714" por erro, tenta quebrar, senão pega direto
+            if (t.length <= 2) {
+                val n = t.toIntOrNull() ?: continue
+                if (n in 0..36) out.add(n)
+            } else {
+                // Linha grande = provavelmente 2 números grudados, ignora pra não inventar número
+                // Só aceita se for exatamente 3 ou 4 dígitos que formam 2 números válidos
+                var i = 0
+                var ok = true
+                val tmp = mutableListOf<Int>()
+                while (i < t.length) {
+                    if (i + 2 <= t.length) {
+                        val p = t.substring(i, i + 2).toIntOrNull()
+                        if (p != null && p in 0..36) { tmp.add(p); i += 2; continue }
                     }
-                    processando = false
-                }.addOnFailureListener { processando = false }
-        } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
+                    val p1 = t.substring(i, i + 1).toIntOrNull()
+                    if (p1 != null) { tmp.add(p1); i += 1; continue }
+                    ok = false; break
+                }
+                if (ok) out.addAll(tmp)
+            }
+        }
+        return out
     }
 
     fun processarAba3(novo: Int) {
@@ -246,16 +291,6 @@ class OverlayService : Service() {
             sb.append("\nMARC: $marc")
             txtTabela.text = sb
         } catch (e: Exception) {}
-    }
-
-    fun extrairNumeros(texto: String): List<Int> {
-        val out = mutableListOf<Int>()
-        val limpo = texto.replace(Regex("[^0-9]"), " ")
-        for (t in limpo.split(Regex("\\s+")).filter { it.isNotEmpty() }) {
-            if (t.length <= 2) { val n = t.toIntOrNull() ?: continue; if (n in 0..36) out.add(n) }
-            else { var i = 0; while (i < t.length) { val p = if (i + 2 <= t.length) t.substring(i, i + 2) else t.substring(i); val n = p.toIntOrNull(); if (n != null && n in 0..36) out.add(n); i += 2 } }
-        }
-        return out
     }
 
     override fun onDestroy() {
