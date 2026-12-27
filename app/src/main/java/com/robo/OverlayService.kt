@@ -11,6 +11,9 @@ import android.media.RingtoneManager
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.*
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.*
 import android.widget.*
 import androidx.core.app.NotificationCompat
@@ -44,15 +47,30 @@ class OverlayService : Service() {
     var processando = false
     val handler = Handler(Looper.getMainLooper())
 
+    val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
+    fun corNumero(n: Int): Int {
+        return when {
+            n == 0 -> Color.parseColor("#00E676")
+            n in vermelhos -> Color.parseColor("#FF1744")
+            else -> Color.parseColor("#FFFFFF")
+        }
+    }
+    fun numerosColoridos(prefixo: String, lista: List<Int>): SpannableStringBuilder {
+        val sb = SpannableStringBuilder(prefixo)
+        for (n in lista) {
+            val ini = sb.length
+            sb.append("$n ")
+            sb.setSpan(ForegroundColorSpan(corNumero(n)), ini, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return sb
+    }
+
     fun colunaPadrao(n: Int): Int {
         if (n == 0) return 0
         return ((n - 1) % 3) + 1
     }
-    fun numerosDasColunas(cols: List<Int>): List<Int> {
-        return (1..36).filter { colunaPadrao(it) in cols }
-    }
-    fun botaoPequeno(txt: String): Button {
-        return Button(this).apply { text = txt; textSize = 9f; setPadding(4, 0, 4, 0); layoutParams = LinearLayout.LayoutParams(0, 70, 1f) }
+    fun botaoGrande(txt: String): Button {
+        return Button(this).apply { text = txt; textSize = 13f; setPadding(8, 8, 8, 8); layoutParams = LinearLayout.LayoutParams(0, 110, 1f) }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -78,30 +96,33 @@ class OverlayService : Service() {
     fun criarOverlay() {
         try {
             wm = getSystemService(WINDOW_SERVICE) as WindowManager
-            view = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#E60B0B1A")); setPadding(8, 8, 8, 8) }
-            val lbl = TextView(this).apply { text = "RAFIGASP"; setTextColor(Color.WHITE); textSize = 10f }
+            // DO JEITO QUE TU MARCOU: largura total em cima
+            view = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#F20B0B1A")); setPadding(16, 16, 16, 16) }
+            val lbl = TextView(this).apply { text = "RAFIGASP"; setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER }
             view.addView(lbl)
             val linhaBtn = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            btnLeitura = botaoPequeno("▶ LER")
+            btnLeitura = botaoGrande("⏸ PAUSAR")
+            leituraAtiva = false
+            btnLeitura.text = "▶ LER"
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
                 btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
                 if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; txtUlt.text = "LEITURA..." }
                 else txtUlt.text = "PAUSADO"
             }
-            val btnSair = botaoPequeno("Sair")
+            val btnSair = botaoGrande("SAIR")
             btnSair.setOnClickListener { stopSelf() }
-            val btnLimpar = botaoPequeno("Limpar")
+            val btnLimpar = botaoGrande("LIMPAR")
             btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; precisa2Erros = true; atualizar() }
             linhaBtn.addView(btnLeitura); linhaBtn.addView(btnSair); linhaBtn.addView(btnLimpar)
             view.addView(linhaBtn)
-            txtUlt = TextView(this).apply { text = "APERTE ▶ LER"; setTextColor(Color.WHITE); textSize = 11f }
-            txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0%\nG1 0 G2 0 G3 0\nENT: ---"; setTextColor(Color.WHITE); textSize = 10f }
-            txtTabela = TextView(this).apply { text = "ANT: ---\nATU: ---\nMARC: ---"; setTextColor(Color.WHITE); textSize = 10f }
+            txtUlt = TextView(this).apply { text = "HIS: ---"; setTextColor(Color.WHITE); textSize = 16f }
+            txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0%\nG1 0 G2 0 G3 0\nENT: ---"; setTextColor(Color.WHITE); textSize = 14f }
+            txtTabela = TextView(this).apply { text = "ANT: ---\nATU: ---\nMARC: ---"; setTextColor(Color.WHITE); textSize = 12f }
             view.addView(txtUlt); view.addView(txtStats); view.addView(txtTabela)
-            val params = WindowManager.LayoutParams(550, WindowManager.LayoutParams.WRAP_CONTENT,
+            val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.END; x = 5; y = 5 }
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
             wm.addView(view, params)
         } catch (e: Exception) { e.printStackTrace() }
     }
@@ -158,7 +179,7 @@ class OverlayService : Service() {
 
     fun processarAba3(novo: Int) {
         if (aguardandoErro && entradaColunas != null) {
-            val acertou = novo != 0 && colunaPadrao(novo) in entradaColunas!!
+            val acertou = novo == 0 || colunaPadrao(novo) in entradaColunas!!
             if (acertou) { green++; g1++; redSeq = 0; precisa2Erros = true } else { red++; redSeq++; if (redSeq > redMax) redMax = redSeq; precisa2Erros = false }
             aguardandoErro = false; entradaColunas = null; entradaNumero = -1
         }
@@ -198,7 +219,7 @@ class OverlayService : Service() {
             piscando = true
             for (i in 0..7) {
                 handler.postDelayed({
-                    try { view.setBackgroundColor(if (piscando) Color.parseColor("#E6FF0000") else Color.parseColor("#E60B0B1A")); piscando = !piscando } catch (_: Exception) {}
+                    try { view.setBackgroundColor(if (piscando) Color.parseColor("#E6FF0000") else Color.parseColor("#F20B0B1A")); piscando = !piscando } catch (_: Exception) {}
                 }, (i * 250).toLong())
             }
         } catch (e: Exception) {}
@@ -211,12 +232,15 @@ class OverlayService : Service() {
             val acerto = if (total > 0) green * 100 / total else 0
             var marc = ""
             if (grupoAnterior.size == 10 && marcaAnterior.size == 10) { for (i in 0..9) marc += if (marcaAnterior[i]) "✓ " else "✕ " }
-            txtUlt.text = "ULT: " + ultimos.joinToString(" ")
+            txtUlt.text = numerosColoridos("HIS: ", ultimos)
             val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
             txtStats.text = "GREEN $green RED $red $acerto%\nG1 $g1 G2 $g2 G3 $g3\nENT: $entTxt"
-            txtTabela.text = "ANT: " + grupoAnterior.joinToString(" ") +
-                "\nATU: " + grupoAtual.joinToString(" ") +
-                "\nMARC: " + marc
+            val sb = SpannableStringBuilder()
+            sb.append(numerosColoridos("ANT: ", grupoAnterior))
+            sb.append("\n")
+            sb.append(numerosColoridos("ATU: ", grupoAtual))
+            sb.append("\nMARC: $marc")
+            txtTabela.text = sb
         } catch (e: Exception) {}
     }
 
