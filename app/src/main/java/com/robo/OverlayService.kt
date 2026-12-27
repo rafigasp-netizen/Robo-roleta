@@ -86,7 +86,8 @@ class OverlayService : Service() {
 
     fun lerTela() {
         if (processando) return
-        val img = reader?.acquireLatestImage() ?: return
+        val img = reader?.acquireLatestImage()
+        if (img == null) { handler.post { txtUlt.text = "SEM IMAGEM" }; return }
         processando = true
         try {
             val planes = img.planes
@@ -97,15 +98,15 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val x0 = 0
-            val y0 = (bmpFull.height * 0.25).toInt()
-            val wCrop = (bmpFull.width * 0.12).toInt()
-            val hCrop = (bmpFull.height * 0.60).toInt()
-            val bmpHist = Bitmap.createBitmap(bmpFull, x0, y0, wCrop, hCrop)
-            val input = InputImage.fromBitmap(bmpHist, 0)
+            val y0 = (bmpFull.height * 0.20).toInt()
+            val wCrop = (bmpFull.width * 0.20).toInt()
+            val hCrop = (bmpFull.height * 0.65).toInt()
+            val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
+            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 3, bmpHist.height * 3, true)
+            val input = InputImage.fromBitmap(bmpZoom, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
-                    handler.post { txtUlt.text = "OCR: " + vt.text.take(100) }
+                    handler.post { txtUlt.text = "OCR: " + vt.text.take(120) }
                     val lista = extrairNumeros(vt.text)
                     if (lista.isNotEmpty()) {
                         val novo = lista[0]
@@ -117,8 +118,11 @@ class OverlayService : Service() {
                         }
                     }
                     processando = false
-                }.addOnFailureListener { processando = false }
-        } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
+                }.addOnFailureListener { e ->
+                    handler.post { txtUlt.text = "ERRO OCR: " + e.message }
+                    processando = false
+                }
+        } catch (e: Exception) { handler.post { txtUlt.text = "ERRO: " + e.message }; processando = false; try { img.close() } catch (_: Exception) {} }
     }
 
     fun atualizar() {
