@@ -27,7 +27,6 @@ class OverlayService : Service() {
     lateinit var view: LinearLayout
     lateinit var txtUlt: TextView
     lateinit var txtStats: TextView
-    lateinit var txtTabela: TextView
     lateinit var btnLeitura: Button
     var leituraAtiva = false
     var historico = mutableListOf<Int>()
@@ -70,7 +69,7 @@ class OverlayService : Service() {
         return ((n - 1) % 3) + 1
     }
     fun botaoGrande(txt: String): Button {
-        return Button(this).apply { text = txt; textSize = 12f; setPadding(4, 4, 4, 4); layoutParams = LinearLayout.LayoutParams(0, 110, 1f) }
+        return Button(this).apply { text = txt; textSize = 11f; setPadding(2, 2, 2, 2); layoutParams = LinearLayout.LayoutParams(0, 90, 1f) }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -96,15 +95,16 @@ class OverlayService : Service() {
     fun criarOverlay() {
         try {
             wm = getSystemService(WINDOW_SERVICE) as WindowManager
-            view = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#F20B0B1A")); setPadding(16, 16, 16, 16) }
-            val lbl = TextView(this).apply { text = "RAFIGASP"; setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER }
+            // OVERLAY FINO - NÃO TAMPA A COLUNA DA ESQUERDA
+            view = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#F20B0B1A")); setPadding(10, 6, 10, 6) }
+            val lbl = TextView(this).apply { text = "RAFIGASP"; setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER }
             view.addView(lbl)
             val linhaBtn = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             btnLeitura = botaoGrande("▶ LER")
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
                 btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
-                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; txtUlt.text = "LENDO TUDO..." }
+                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; txtUlt.text = "LENDO..." }
                 else txtUlt.text = "PAUSADO"
             }
             val btnLimpar = botaoGrande("LIMPA")
@@ -113,10 +113,9 @@ class OverlayService : Service() {
             btnSair.setOnClickListener { stopSelf() }
             linhaBtn.addView(btnLeitura); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnSair)
             view.addView(linhaBtn)
-            txtUlt = TextView(this).apply { text = "HIS: ---"; setTextColor(Color.WHITE); textSize = 16f }
-            txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0%\nG1 0 G2 0 G3 0\nENT: ---"; setTextColor(Color.WHITE); textSize = 14f }
-            txtTabela = TextView(this).apply { text = "ANT: ---\nATU: ---\nMARC: ---"; setTextColor(Color.WHITE); textSize = 12f }
-            view.addView(txtUlt); view.addView(txtStats); view.addView(txtTabela)
+            txtUlt = TextView(this).apply { text = "HIS: ---"; setTextColor(Color.WHITE); textSize = 14f }
+            txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0% | G1 0 G2 0 G3 0 | ENT: ---"; setTextColor(Color.WHITE); textSize = 12f }
+            view.addView(txtUlt); view.addView(txtStats)
             val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
@@ -152,12 +151,13 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            // COMEÇA ABAIXO DO OVERLAY - NÃO LÊ O PRÓPRIO HIS, SEM ESCONDER NADA
-            val y0 = (bmpFull.height * 0.40).toInt()
-            val hCrop = (bmpFull.height * 0.44).toInt()
-            val wCrop = (bmpFull.width * 0.12).toInt()
+            // AGORA O OVERLAY É FINO, ENTÃO COMEÇA LÁ EM CIMA, PEGANDO O 1, 21, 11, 2, 23, 0...
+            val y0 = (bmpFull.height * 0.20).toInt()
+            val hCrop = (bmpFull.height * 0.62).toInt()
+            val wCrop = (bmpFull.width * 0.10).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
-            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 3, true)
+            // ZOOM IGUAL NOS 2 LADOS, SEM DISTORCER
+            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 3, bmpHist.height * 3, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
@@ -180,14 +180,12 @@ class OverlayService : Service() {
         } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
     }
 
-    // O -> 0, CADA LINHA É 1 NÚMERO, ORDENADO DE CIMA PRA BAIXO
     fun extrairPorLinha(vt: Text): List<Int> {
         val linhas = mutableListOf<Pair<Int, String>>()
         for (block in vt.textBlocks) {
             for (line in block.lines) {
                 val top = line.boundingBox?.top ?: 0
                 var txt = line.text.trim().uppercase()
-                // CORRIGE O 0 QUE O OCR LÊ COMO LETRA O
                 txt = txt.replace("O", "0").replace("Q", "0").replace("D", "0")
                 txt = txt.replace(Regex("[^0-9]"), "")
                 if (txt.isNotEmpty()) linhas.add(Pair(top, txt))
@@ -199,29 +197,19 @@ class OverlayService : Service() {
             if (t.length <= 2) {
                 val n = t.toIntOrNull() ?: continue
                 if (n in 0..36) out.add(n)
-            } else if (t.length == 3 || t.length == 4) {
-                // Número grudado tipo "3335" = 33 + 35, ou "035" = 0 + 35
-                var i = 0
-                val tmp = mutableListOf<Int>()
-                var ok = true
-                while (i < t.length) {
-                    if (i + 2 <= t.length) {
-                        val p = t.substring(i, i + 2).toIntOrNull()
-                        if (p != null && p in 0..36) { tmp.add(p); i += 2; continue }
-                    }
-                    val p1 = t.substring(i, i + 1).toIntOrNull()
-                    if (p1 != null) { tmp.add(p1); i += 1; continue }
-                    ok = false; break
-                }
-                if (ok) out.addAll(tmp)
             }
         }
-        return out
+        // TIRA DUPLICATA SEGUIDA QUE O OCR INVENTA (ex: 23 23)
+        val limpo = mutableListOf<Int>()
+        for (n in out) {
+            if (limpo.size >= 2 && limpo[limpo.size-1] == n && limpo[limpo.size-2] == n) continue
+            limpo.add(n)
+        }
+        return limpo
     }
 
     fun processarAba3(novo: Int) {
         if (aguardandoErro && entradaColunas != null) {
-            // 0 SEMPRE É GREEN, NÃO CONTA COMO ERRO DE COLUNA
             val acertou = novo == 0 || colunaPadrao(novo) in entradaColunas!!
             if (acertou) { green++; g1++; redSeq = 0; precisa2Erros = true } else { red++; redSeq++; if (redSeq > redMax) redMax = redSeq; precisa2Erros = false }
             aguardandoErro = false; entradaColunas = null; entradaNumero = -1
@@ -273,17 +261,9 @@ class OverlayService : Service() {
             val ultimos = historico.takeLast(15).reversed()
             val total = green + red
             val acerto = if (total > 0) green * 100 / total else 0
-            var marc = ""
-            if (grupoAnterior.size == 10 && marcaAnterior.size == 10) { for (i in 0..9) marc += if (marcaAnterior[i]) "✓ " else "✕ " }
             txtUlt.text = numerosColoridos("HIS: ", ultimos)
             val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
-            txtStats.text = "GREEN $green RED $red $acerto%\nG1 $g1 G2 $g2 G3 $g3\nENT: $entTxt"
-            val sb = SpannableStringBuilder()
-            sb.append(numerosColoridos("ANT: ", grupoAnterior))
-            sb.append("\n")
-            sb.append(numerosColoridos("ATU: ", grupoAtual))
-            sb.append("\nMARC: $marc")
-            txtTabela.text = sb
+            txtStats.text = "GREEN $green RED $red $acerto% | G1 $g1 G2 $g2 G3 $g3 | ENT: $entTxt"
         } catch (e: Exception) {}
     }
 
