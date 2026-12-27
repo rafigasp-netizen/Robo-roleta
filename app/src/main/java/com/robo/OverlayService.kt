@@ -61,7 +61,7 @@ class OverlayService : Service() {
             btnSair.setOnClickListener { stopSelf() }
             view.addView(lbl)
             view.addView(btnSair)
-            txtUlt = TextView(this).apply { text = "ULT: ---"; setTextColor(Color.WHITE); textSize = 18f }
+            txtUlt = TextView(this).apply { text = "VERSAO 28 TESTE"; setTextColor(Color.WHITE); textSize = 18f }
             txtStats = TextView(this).apply { text = "GREEN 0 RED 0 ACERTO 0%\nG1 0 G2 0 G3 0\nTEND: ---\nENT: 0 1 2 3 6"; setTextColor(Color.WHITE); textSize = 14f }
             txtTabela = TextView(this).apply { text = "C3: ---\nC2: ---\nC1: ---"; setTextColor(Color.WHITE); textSize = 14f }
             view.addView(txtUlt); view.addView(txtStats); view.addView(txtTabela)
