@@ -47,8 +47,6 @@ class OverlayService : Service() {
                 projection = mpm.getMediaProjection(code, data)
                 criarOverlay()
                 iniciarCaptura()
-            } else {
-                // teste se chegou sem data
             }
         } catch (e: Exception) { e.printStackTrace() }
         return START_NOT_STICKY
@@ -63,7 +61,7 @@ class OverlayService : Service() {
             btnSair.setOnClickListener { stopSelf() }
             view.addView(lbl)
             view.addView(btnSair)
-            txtUlt = TextView(this).apply { text = "VERSAO 28 TESTE"; setTextColor(Color.WHITE); textSize = 18f }
+            txtUlt = TextView(this).apply { text = "ULT: ---"; setTextColor(Color.WHITE); textSize = 18f }
             txtStats = TextView(this).apply { text = "GREEN 0 RED 0 ACERTO 0%\nG1 0 G2 0 G3 0\nTEND: ---\nENT: 0 1 2 3 6"; setTextColor(Color.WHITE); textSize = 14f }
             txtTabela = TextView(this).apply { text = "C3: ---\nC2: ---\nC1: ---"; setTextColor(Color.WHITE); textSize = 14f }
             view.addView(txtUlt); view.addView(txtStats); view.addView(txtTabela)
@@ -80,6 +78,10 @@ class OverlayService : Service() {
             val metrics = resources.displayMetrics
             val w = metrics.widthPixels; val h = metrics.heightPixels
             reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+            // CORREÇÃO: registrar callback antes de criar VirtualDisplay
+            projection?.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() { try { stopSelf() } catch (_: Exception) {} }
+            }, handler)
             vdisplay = projection?.createVirtualDisplay("robo", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
             txtUlt.text = "CAPTURA OK $w x $h"
             handler.postDelayed(object : Runnable {
