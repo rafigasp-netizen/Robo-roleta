@@ -46,7 +46,6 @@ class OverlayService : Service() {
     var vdisplay: VirtualDisplay? = null
     var processando = false
     val handler = Handler(Looper.getMainLooper())
-    val linkCasa = "https://app.dinastiadasorte.vip/pr/cX0GFEws"
 
     val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
     fun corNumero(n: Int): Int {
@@ -65,13 +64,12 @@ class OverlayService : Service() {
         }
         return sb
     }
-
     fun colunaPadrao(n: Int): Int {
         if (n == 0) return 0
         return ((n - 1) % 3) + 1
     }
     fun botaoGrande(txt: String): Button {
-        return Button(this).apply { text = txt; textSize = 11f; setPadding(4, 4, 4, 4); layoutParams = LinearLayout.LayoutParams(0, 110, 1f) }
+        return Button(this).apply { text = txt; textSize = 12f; setPadding(4, 4, 4, 4); layoutParams = LinearLayout.LayoutParams(0, 110, 1f) }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -101,26 +99,19 @@ class OverlayService : Service() {
             val lbl = TextView(this).apply { text = "RAFIGASP"; setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER }
             view.addView(lbl)
             val linhaBtn = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val btnSite = botaoGrande("SITE")
-            btnSite.setOnClickListener {
-                try {
-                    val it = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(linkCasa))
-                    it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(it)
-                } catch (e: Exception) {}
-            }
+            // SITE FIXO: não precisa mais do botão SITE, o site já está embaixo
             btnLeitura = botaoGrande("▶ LER")
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
                 btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
-                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; txtUlt.text = "LEITURA..." }
+                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; txtUlt.text = "LENDO TUDO..." }
                 else txtUlt.text = "PAUSADO"
             }
             val btnLimpar = botaoGrande("LIMPA")
             btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; precisa2Erros = true; atualizar() }
             val btnSair = botaoGrande("SAIR")
             btnSair.setOnClickListener { stopSelf() }
-            linhaBtn.addView(btnSite); linhaBtn.addView(btnLeitura); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnSair)
+            linhaBtn.addView(btnLeitura); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnSair)
             view.addView(linhaBtn)
             txtUlt = TextView(this).apply { text = "HIS: ---"; setTextColor(Color.WHITE); textSize = 16f }
             txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0%\nG1 0 G2 0 G3 0\nENT: ---"; setTextColor(Color.WHITE); textSize = 14f }
@@ -161,8 +152,9 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val y0 = (bmpFull.height * 0.28).toInt()
-            val hCrop = (bmpFull.height * 0.40).toInt()
+            // COLUNA DA ESQUERDA TODA - do jeito que tu marcou de verde
+            val y0 = (bmpFull.height * 0.22).toInt()
+            val hCrop = (bmpFull.height * 0.62).toInt()
             val wCrop = (bmpFull.width * 0.12).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
             val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 3, true)
@@ -171,11 +163,17 @@ class OverlayService : Service() {
                 .addOnSuccessListener { vt ->
                     val lista = extrairNumeros(vt.text)
                     if (lista.isNotEmpty()) {
-                        val novo = lista[0]
-                        if (historico.isEmpty() || historico.last() != novo) {
-                            historico.add(novo)
-                            processarAba3(novo)
+                        if (historico.isEmpty() && lista.size > 1) {
+                            // PRIMEIRA LEITURA: pega TODOS de uma vez, do mais velho pro mais novo
+                            for (n in lista.reversed()) { historico.add(n); processarAba3(n) }
                             atualizar()
+                        } else {
+                            val novo = lista[0]
+                            if (historico.isEmpty() || historico.last() != novo) {
+                                historico.add(novo)
+                                processarAba3(novo)
+                                atualizar()
+                            }
                         }
                     }
                     processando = false
