@@ -101,11 +101,12 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            // LER SO O TOPO onde fica o historico, longe do overlay que agora esta embaixo
-            val y0 = (bmpFull.height * 0.07).toInt()
-            val hCrop = (bmpFull.height * 0.13).toInt()
-            val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, bmpFull.width, hCrop)
-            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 2, bmpHist.height * 3, true)
+            // HISTORICO = barrinha da esquerda: x 0 a 12%, y 28% a 68%
+            val y0 = (bmpFull.height * 0.28).toInt()
+            val hCrop = (bmpFull.height * 0.40).toInt()
+            val wCrop = (bmpFull.width * 0.12).toInt()
+            val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
+            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 3, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
