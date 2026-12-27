@@ -46,6 +46,7 @@ class OverlayService : Service() {
     var vdisplay: VirtualDisplay? = null
     var processando = false
     val handler = Handler(Looper.getMainLooper())
+    val linkCasa = "https://app.dinastiadasorte.vip/pr/cX0GFEws"
 
     val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
     fun corNumero(n: Int): Int {
@@ -70,7 +71,7 @@ class OverlayService : Service() {
         return ((n - 1) % 3) + 1
     }
     fun botaoGrande(txt: String): Button {
-        return Button(this).apply { text = txt; textSize = 13f; setPadding(8, 8, 8, 8); layoutParams = LinearLayout.LayoutParams(0, 110, 1f) }
+        return Button(this).apply { text = txt; textSize = 11f; setPadding(4, 4, 4, 4); layoutParams = LinearLayout.LayoutParams(0, 110, 1f) }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -96,25 +97,30 @@ class OverlayService : Service() {
     fun criarOverlay() {
         try {
             wm = getSystemService(WINDOW_SERVICE) as WindowManager
-            // DO JEITO QUE TU MARCOU: largura total em cima
             view = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#F20B0B1A")); setPadding(16, 16, 16, 16) }
             val lbl = TextView(this).apply { text = "RAFIGASP"; setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER }
             view.addView(lbl)
             val linhaBtn = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            btnLeitura = botaoGrande("⏸ PAUSAR")
-            leituraAtiva = false
-            btnLeitura.text = "▶ LER"
+            val btnSite = botaoGrande("SITE")
+            btnSite.setOnClickListener {
+                try {
+                    val it = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(linkCasa))
+                    it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(it)
+                } catch (e: Exception) {}
+            }
+            btnLeitura = botaoGrande("▶ LER")
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
                 btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
                 if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; txtUlt.text = "LEITURA..." }
                 else txtUlt.text = "PAUSADO"
             }
+            val btnLimpar = botaoGrande("LIMPA")
+            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; precisa2Erros = true; atualizar() }
             val btnSair = botaoGrande("SAIR")
             btnSair.setOnClickListener { stopSelf() }
-            val btnLimpar = botaoGrande("LIMPAR")
-            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; precisa2Erros = true; atualizar() }
-            linhaBtn.addView(btnLeitura); linhaBtn.addView(btnSair); linhaBtn.addView(btnLimpar)
+            linhaBtn.addView(btnSite); linhaBtn.addView(btnLeitura); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnSair)
             view.addView(linhaBtn)
             txtUlt = TextView(this).apply { text = "HIS: ---"; setTextColor(Color.WHITE); textSize = 16f }
             txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0%\nG1 0 G2 0 G3 0\nENT: ---"; setTextColor(Color.WHITE); textSize = 14f }
