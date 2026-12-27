@@ -51,6 +51,9 @@ class OverlayService : Service() {
     fun numerosDasColunas(cols: List<Int>): List<Int> {
         return (1..36).filter { colunaPadrao(it) in cols }
     }
+    fun botaoPequeno(txt: String): Button {
+        return Button(this).apply { text = txt; textSize = 9f; setPadding(4, 0, 4, 0); layoutParams = LinearLayout.LayoutParams(0, 70, 1f) }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -75,27 +78,30 @@ class OverlayService : Service() {
     fun criarOverlay() {
         try {
             wm = getSystemService(WINDOW_SERVICE) as WindowManager
-            view = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#E60B0B1A")); setPadding(16, 16, 16, 16) }
-            val lbl = TextView(this).apply { text = "ROBÔ | ABA 3 - COL 1 e 3"; setTextColor(Color.WHITE); textSize = 16f }
-            btnLeitura = Button(this).apply { text = "▶ INICIAR LEITURA" }
+            view = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#E60B0B1A")); setPadding(8, 8, 8, 8) }
+            val lbl = TextView(this).apply { text = "RAFIGASP"; setTextColor(Color.WHITE); textSize = 10f }
+            view.addView(lbl)
+            val linhaBtn = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            btnLeitura = botaoPequeno("▶ LER")
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
-                btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR LEITURA" else "▶ INICIAR LEITURA"
-                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; txtUlt.text = "LEITURA INICIADA..." }
-                else txtUlt.text = "LEITURA PAUSADA"
+                btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
+                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; txtUlt.text = "LEITURA..." }
+                else txtUlt.text = "PAUSADO"
             }
-            val btnSair = Button(this).apply { text = "Sair" }
+            val btnSair = botaoPequeno("Sair")
             btnSair.setOnClickListener { stopSelf() }
-            val btnLimpar = Button(this).apply { text = "Limpar" }
+            val btnLimpar = botaoPequeno("Limpar")
             btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; precisa2Erros = true; atualizar() }
-            view.addView(lbl); view.addView(btnLeitura); view.addView(btnSair); view.addView(btnLimpar)
-            txtUlt = TextView(this).apply { text = "APERTE INICIAR LEITURA"; setTextColor(Color.WHITE); textSize = 18f }
-            txtStats = TextView(this).apply { text = "GREEN 0 RED 0 ACERTO 0%\nG1 0 G2 0 G3 0\nTEND: ---\nENT: ---"; setTextColor(Color.WHITE); textSize = 14f }
-            txtTabela = TextView(this).apply { text = "CIMA: ---\nBAIXO: ---\nMARC: ---"; setTextColor(Color.WHITE); textSize = 14f }
+            linhaBtn.addView(btnLeitura); linhaBtn.addView(btnSair); linhaBtn.addView(btnLimpar)
+            view.addView(linhaBtn)
+            txtUlt = TextView(this).apply { text = "APERTE ▶ LER"; setTextColor(Color.WHITE); textSize = 11f }
+            txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0%\nG1 0 G2 0 G3 0\nENT: ---"; setTextColor(Color.WHITE); textSize = 10f }
+            txtTabela = TextView(this).apply { text = "ANT: ---\nATU: ---\nMARC: ---"; setTextColor(Color.WHITE); textSize = 10f }
             view.addView(txtUlt); view.addView(txtStats); view.addView(txtTabela)
-            val params = WindowManager.LayoutParams(750, WindowManager.LayoutParams.WRAP_CONTENT,
+            val params = WindowManager.LayoutParams(550, WindowManager.LayoutParams.WRAP_CONTENT,
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 10; y = 10 }
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.END; x = 5; y = 5 }
             wm.addView(view, params)
         } catch (e: Exception) { e.printStackTrace() }
     }
@@ -112,7 +118,7 @@ class OverlayService : Service() {
             handler.postDelayed(object : Runnable {
                 override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 2000) }
             }, 2000)
-        } catch (e: Exception) { try { txtUlt.text = "ERRO CAPTURA: " + e.message } catch (_: Exception) {} }
+        } catch (e: Exception) { try { txtUlt.text = "ERRO: " + e.message } catch (_: Exception) {} }
     }
 
     fun lerTela() {
@@ -153,22 +159,12 @@ class OverlayService : Service() {
     fun processarAba3(novo: Int) {
         if (aguardandoErro && entradaColunas != null) {
             val acertou = novo != 0 && colunaPadrao(novo) in entradaColunas!!
-            if (acertou) {
-                green++; g1++; redSeq = 0
-                precisa2Erros = true
-            } else {
-                red++; redSeq++; if (redSeq > redMax) redMax = redSeq
-                precisa2Erros = false
-            }
+            if (acertou) { green++; g1++; redSeq = 0; precisa2Erros = true } else { red++; redSeq++; if (redSeq > redMax) redMax = redSeq; precisa2Erros = false }
             aguardandoErro = false; entradaColunas = null; entradaNumero = -1
         }
         grupoAtual.add(novo)
         if (grupoAtual.size >= 10) {
-            if (grupoAnterior.size == 10) {
-                marcaAnterior = grupoAtual.mapIndexed { i, v -> v == grupoAnterior[i] }.toMutableList()
-            } else {
-                marcaAnterior = MutableList(10) { true }
-            }
+            if (grupoAnterior.size == 10) marcaAnterior = grupoAtual.mapIndexed { i, v -> v == grupoAnterior[i] }.toMutableList() else marcaAnterior = MutableList(10) { true }
             grupoAnterior = grupoAtual.toMutableList()
             grupoAtual.clear()
             return
@@ -216,10 +212,10 @@ class OverlayService : Service() {
             var marc = ""
             if (grupoAnterior.size == 10 && marcaAnterior.size == 10) { for (i in 0..9) marc += if (marcaAnterior[i]) "✓ " else "✕ " }
             txtUlt.text = "ULT: " + ultimos.joinToString(" ")
-            val entTxt = if (entradaColunas != null) "COLUNAS " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero col " + colunaPadrao(entradaNumero) + ") -> " + numerosDasColunas(entradaColunas!!).joinToString(" ") else "--- (esperando 2 erros)"
-            txtStats.text = "GREEN $green RED $red ACERTO $acerto% REDMAX $redMax\nG1 $g1 G2 $g2 G3 $g3\nTEND: ABA3\nENT: $entTxt"
-            txtTabela.text = "BAIXO (ant): " + grupoAnterior.joinToString(" ") +
-                "\nATUAL: " + grupoAtual.joinToString(" ") +
+            val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
+            txtStats.text = "GREEN $green RED $red $acerto%\nG1 $g1 G2 $g2 G3 $g3\nENT: $entTxt"
+            txtTabela.text = "ANT: " + grupoAnterior.joinToString(" ") +
+                "\nATU: " + grupoAtual.joinToString(" ") +
                 "\nMARC: " + marc
         } catch (e: Exception) {}
     }
