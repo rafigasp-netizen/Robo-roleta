@@ -141,76 +141,69 @@ class OverlayService : Service() {
 
     fun lerTela() {
         if (processando) return
+        val img = reader?.acquireLatestImage() ?: return
         processando = true
-        // ESCONDE O OVERLAY ANTES DO PRINT, SENÃO ELE LÊ ELE MESMO
-        try { view.visibility = View.INVISIBLE } catch (_: Exception) {}
-        handler.postDelayed({
-            try {
-                val img = reader?.acquireLatestImage()
-                if (img == null) { processando = false; try { view.visibility = View.VISIBLE } catch (_: Exception) {}; return@postDelayed }
-                try {
-                    val planes = img.planes
-                    val buffer = planes[0].buffer
-                    val pixelStride = planes[0].pixelStride
-                    val rowStride = planes[0].rowStride
-                    val rowPadding = rowStride - pixelStride * img.width
-                    val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
-                    bmpFull.copyPixelsFromBuffer(buffer)
-                    img.close()
-                    // COMEÇA BEM ABAIXO DO OVERLAY, SÓ NA COLUNA DA ROLETA
-                    val y0 = (bmpFull.height * 0.36).toInt()
-                    val hCrop = (bmpFull.height * 0.48).toInt()
-                    val wCrop = (bmpFull.width * 0.12).toInt()
-                    val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
-                    val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 3, true)
-                    val input = InputImage.fromBitmap(bmpZoom, 0)
-                    TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
-                        .addOnSuccessListener { vt ->
-                            val lista = extrairPorLinha(vt)
-                            if (lista.isNotEmpty()) {
-                                if (historico.isEmpty() && lista.size > 1) {
-                                    for (n in lista.reversed()) { historico.add(n); processarAba3(n) }
-                                    atualizar()
-                                } else {
-                                    val novo = lista[0]
-                                    if (historico.isEmpty() || historico.last() != novo) {
-                                        historico.add(novo)
-                                        processarAba3(novo)
-                                        atualizar()
-                                    }
-                                }
+        try {
+            val planes = img.planes
+            val buffer = planes[0].buffer
+            val pixelStride = planes[0].pixelStride
+            val rowStride = planes[0].rowStride
+            val rowPadding = rowStride - pixelStride * img.width
+            val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
+            bmpFull.copyPixelsFromBuffer(buffer)
+            img.close()
+            // COMEÇA ABAIXO DO OVERLAY - NÃO LÊ O PRÓPRIO HIS, SEM ESCONDER NADA
+            val y0 = (bmpFull.height * 0.40).toInt()
+            val hCrop = (bmpFull.height * 0.44).toInt()
+            val wCrop = (bmpFull.width * 0.12).toInt()
+            val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
+            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 3, true)
+            val input = InputImage.fromBitmap(bmpZoom, 0)
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
+                .addOnSuccessListener { vt ->
+                    val lista = extrairPorLinha(vt)
+                    if (lista.isNotEmpty()) {
+                        if (historico.isEmpty() && lista.size > 1) {
+                            for (n in lista.reversed()) { historico.add(n); processarAba3(n) }
+                            atualizar()
+                        } else {
+                            val novo = lista[0]
+                            if (historico.isEmpty() || historico.last() != novo) {
+                                historico.add(novo)
+                                processarAba3(novo)
+                                atualizar()
                             }
-                            processando = false
-                            try { view.visibility = View.VISIBLE } catch (_: Exception) {}
-                        }.addOnFailureListener { processando = false; try { view.visibility = View.VISIBLE } catch (_: Exception) {} }
-                } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {}; try { view.visibility = View.VISIBLE } catch (_: Exception) {} }
-            } catch (e: Exception) { processando = false; try { view.visibility = View.VISIBLE } catch (_: Exception) {} }
-        }, 300)
+                        }
+                    }
+                    processando = false
+                }.addOnFailureListener { processando = false }
+        } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
     }
 
-    // LÊ LINHA POR LINHA, ORDENADO DE CIMA PRA BAIXO - CADA LINHA É 1 NÚMERO
+    // O -> 0, CADA LINHA É 1 NÚMERO, ORDENADO DE CIMA PRA BAIXO
     fun extrairPorLinha(vt: Text): List<Int> {
         val linhas = mutableListOf<Pair<Int, String>>()
         for (block in vt.textBlocks) {
             for (line in block.lines) {
                 val top = line.boundingBox?.top ?: 0
-                val txt = line.text.trim().replace(Regex("[^0-9]"), "")
+                var txt = line.text.trim().uppercase()
+                // CORRIGE O 0 QUE O OCR LÊ COMO LETRA O
+                txt = txt.replace("O", "0").replace("Q", "0").replace("D", "0")
+                txt = txt.replace(Regex("[^0-9]"), "")
                 if (txt.isNotEmpty()) linhas.add(Pair(top, txt))
             }
         }
         linhas.sortBy { it.first }
         val out = mutableListOf<Int>()
         for ((_, t) in linhas) {
-            // Se a linha veio grudada tipo "714" por erro, tenta quebrar, senão pega direto
             if (t.length <= 2) {
                 val n = t.toIntOrNull() ?: continue
                 if (n in 0..36) out.add(n)
-            } else {
-                // Linha grande = provavelmente 2 números grudados, ignora pra não inventar número
-                // Só aceita se for exatamente 3 ou 4 dígitos que formam 2 números válidos
+            } else if (t.length == 3 || t.length == 4) {
+                // Número grudado tipo "3335" = 33 + 35, ou "035" = 0 + 35
                 var i = 0
-                var ok = true
                 val tmp = mutableListOf<Int>()
+                var ok = true
                 while (i < t.length) {
                     if (i + 2 <= t.length) {
                         val p = t.substring(i, i + 2).toIntOrNull()
@@ -228,6 +221,7 @@ class OverlayService : Service() {
 
     fun processarAba3(novo: Int) {
         if (aguardandoErro && entradaColunas != null) {
+            // 0 SEMPRE É GREEN, NÃO CONTA COMO ERRO DE COLUNA
             val acertou = novo == 0 || colunaPadrao(novo) in entradaColunas!!
             if (acertou) { green++; g1++; redSeq = 0; precisa2Erros = true } else { red++; redSeq++; if (redSeq > redMax) redMax = redSeq; precisa2Erros = false }
             aguardandoErro = false; entradaColunas = null; entradaNumero = -1
