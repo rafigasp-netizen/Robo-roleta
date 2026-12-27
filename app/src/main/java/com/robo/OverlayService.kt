@@ -67,33 +67,30 @@ class OverlayService : Service() {
             view.addView(txtUlt); view.addView(txtStats); view.addView(txtTabela)
             val params = WindowManager.LayoutParams(750, WindowManager.LayoutParams.WRAP_CONTENT,
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 10; y = 150 }
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM or Gravity.START; x = 10; y = 150 }
             wm.addView(view, params)
         } catch (e: Exception) { e.printStackTrace() }
     }
 
     fun iniciarCaptura() {
         try {
-            txtUlt.text = "CAPTURA INICIANDO..."
             val metrics = resources.displayMetrics
             val w = metrics.widthPixels; val h = metrics.heightPixels
             reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
-            // CORREÇÃO: registrar callback antes de criar VirtualDisplay
             projection?.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() { try { stopSelf() } catch (_: Exception) {} }
             }, handler)
             vdisplay = projection?.createVirtualDisplay("robo", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
-            txtUlt.text = "CAPTURA OK $w x $h"
+            txtUlt.text = "CAPTURA OK"
             handler.postDelayed(object : Runnable {
-                override fun run() { try { lerTela() } catch (e: Exception) { handler.post { txtUlt.text = "ERRO LOOP: " + e.message } }; handler.postDelayed(this, 2000) }
+                override fun run() { try { lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 2000) }
             }, 2000)
         } catch (e: Exception) { try { txtUlt.text = "ERRO CAPTURA: " + e.message } catch (_: Exception) {} }
     }
 
     fun lerTela() {
         if (processando) return
-        val img = reader?.acquireLatestImage()
-        if (img == null) { handler.post { txtUlt.text = "SEM IMAGEM" }; return }
+        val img = reader?.acquireLatestImage() ?: return
         processando = true
         try {
             val planes = img.planes
@@ -104,15 +101,14 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val y0 = (bmpFull.height * 0.20).toInt()
-            val wCrop = (bmpFull.width * 0.20).toInt()
-            val hCrop = (bmpFull.height * 0.65).toInt()
-            val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
-            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 3, bmpHist.height * 3, true)
+            // LER SO O TOPO onde fica o historico, longe do overlay que agora esta embaixo
+            val y0 = (bmpFull.height * 0.07).toInt()
+            val hCrop = (bmpFull.height * 0.13).toInt()
+            val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, bmpFull.width, hCrop)
+            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 2, bmpHist.height * 3, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
-                    handler.post { txtUlt.text = "OCR: " + vt.text.take(120) }
                     val lista = extrairNumeros(vt.text)
                     if (lista.isNotEmpty()) {
                         val novo = lista[0]
@@ -124,11 +120,8 @@ class OverlayService : Service() {
                         }
                     }
                     processando = false
-                }.addOnFailureListener { e ->
-                    handler.post { txtUlt.text = "ERRO OCR: " + e.message }
-                    processando = false
-                }
-        } catch (e: Exception) { handler.post { txtUlt.text = "ERRO: " + e.message }; processando = false; try { img.close() } catch (_: Exception) {} }
+                }.addOnFailureListener { processando = false }
+        } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
     }
 
     fun atualizar() {
