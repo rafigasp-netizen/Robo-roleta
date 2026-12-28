@@ -27,6 +27,7 @@ class OverlayService : Service() {
     lateinit var txtUlt: TextView
     lateinit var txtStats: TextView
     lateinit var btnLeitura: Button
+    lateinit var imgDebug: ImageView
     var leituraAtiva = false
     var historico = mutableListOf<Int>()
     var green = 0; var red = 0; var redMax = 0; var redSeq = 0
@@ -113,8 +114,11 @@ class OverlayService : Service() {
             linhaBtn.addView(btnLeitura); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnSair)
             view.addView(linhaBtn)
             txtUlt = TextView(this).apply { text = "HIS: ---"; setTextColor(Color.WHITE); textSize = 14f }
-            txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0% | G1 0 G2 0 G3 0 | ENT: ---"; setTextColor(Color.WHITE); textSize = 12f }
+            txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0% | ENT: ---"; setTextColor(Color.WHITE); textSize = 12f }
             view.addView(txtUlt); view.addView(txtStats)
+            // DEBUG - MOSTRA O QUE O ROBÔ TÁ VENDO
+            imgDebug = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(200, 120); setBackgroundColor(Color.YELLOW) }
+            view.addView(imgDebug)
             val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
@@ -150,16 +154,18 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            // CORTE SUBIDO - PEGA O 31 INTEIRO, SEM CORTAR EM CIMA NEM PEGAR O 6 DEBAIXO
-            val y0 = (bmpFull.height * 0.288).toInt()
-            val hCrop = (bmpFull.height * 0.050).toInt()
-            val wCrop = (bmpFull.width * 0.095).toInt()
+            // CORTE MAIS ALTO E MAIS LARGO PRA GARANTIR QUE PEGA O NÚMERO
+            val y0 = (bmpFull.height * 0.30).toInt()
+            val hCrop = (bmpFull.height * 0.12).toInt()
+            val wCrop = (bmpFull.width * 0.12).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
-            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 6, bmpHist.height * 6, true)
+            // MOSTRA NA TELA O QUE ELE CORTOU
+            try { imgDebug.setImageBitmap(bmpHist) } catch (_: Exception) {}
+            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
-                    ultimoOcr = vt.text.trim()
+                    ultimoOcr = vt.text.trim().replace("\n", ",")
                     val novo = extrairUmNumero(vt.text)
                     if (novo != null) {
                         if (historico.isEmpty() || historico.last() != novo) {
@@ -169,8 +175,8 @@ class OverlayService : Service() {
                     }
                     atualizar()
                     processando = false
-                }.addOnFailureListener { processando = false }
-        } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
+                }.addOnFailureListener { ultimoOcr = "FALHOU"; atualizar(); processando = false }
+        } catch (e: Exception) { ultimoOcr = "ERRO: " + e.message; processando = false; try { img.close() } catch (_: Exception) {} }
     }
 
     fun extrairUmNumero(texto: String): Int? {
@@ -238,7 +244,6 @@ class OverlayService : Service() {
             val acerto = if (total > 0) green * 100 / total else 0
             txtUlt.text = numerosColoridos("HIS: ", ultimos)
             val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
-            // MOSTRA O QUE ELE LEU PRA CALIBRAR - SE APARECER DIFERENTE DO NÚMERO DA TELA, ME MANDA O PRINT
             txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt\nLEU: [$ultimoOcr]"
         } catch (e: Exception) {}
     }
