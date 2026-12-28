@@ -28,6 +28,7 @@ class OverlayService : Service() {
     lateinit var txtUlt: TextView
     lateinit var txtStats: TextView
     lateinit var btnLeitura: Button
+    lateinit var imgDebug: ImageView
     var leituraAtiva = false
     var historico = mutableListOf<Int>()
     var green = 0; var red = 0; var redMax = 0; var redSeq = 0
@@ -46,8 +47,8 @@ class OverlayService : Service() {
     var vdisplay: VirtualDisplay? = null
     var processando = false
     var ultimoOcr = ""
-    var ultimoVencedor = -1
-    var bmpAtual: Bitmap? = null
+    var leuAnterior = ""
+    var leuConfirmado = ""
     val handler = Handler(Looper.getMainLooper())
 
     val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
@@ -106,11 +107,11 @@ class OverlayService : Service() {
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
                 btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
-                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; ultimoVencedor = -1; txtUlt.text = "ESPERANDO VENCEDOR..." }
+                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = ""; leuConfirmado = ""; txtUlt.text = "LENDO..." }
                 else txtUlt.text = "PAUSADO"
             }
             val btnLimpar = botaoGrande("LIMPA")
-            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; precisa2Erros = true; ultimoVencedor = -1; atualizar() }
+            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = ""; leuConfirmado = ""; atualizar() }
             val btnSair = botaoGrande("SAIR")
             btnSair.setOnClickListener { stopSelf() }
             linhaBtn.addView(btnLeitura); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnSair)
@@ -118,6 +119,8 @@ class OverlayService : Service() {
             txtUlt = TextView(this).apply { text = "HIS: ---"; setTextColor(Color.WHITE); textSize = 14f }
             txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0% | ENT: ---"; setTextColor(Color.WHITE); textSize = 12f }
             view.addView(txtUlt); view.addView(txtStats)
+            imgDebug = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(200, 80); setBackgroundColor(Color.YELLOW) }
+            view.addView(imgDebug)
             val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
@@ -135,7 +138,7 @@ class OverlayService : Service() {
             }, handler)
             vdisplay = projection?.createVirtualDisplay("robo", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
             handler.postDelayed(object : Runnable {
-                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 800) }
+                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 2000) }
             }, 2000)
         } catch (e: Exception) { try { txtUlt.text = "ERRO: " + e.message } catch (_: Exception) {} }
     }
@@ -153,106 +156,36 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            bmpAtual = bmpFull
-            // PROCURA "VENCEDOR" NA TELA TODA - ONDE ESTIVER, SEM CORTE FIXO
-            val bmpPequeno = Bitmap.createScaledBitmap(bmpFull, bmpFull.width / 2, bmpFull.height / 2, true)
-            val input = InputImage.fromBitmap(bmpPequeno, 0)
-            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
-                .addOnSuccessListener { vt ->
-                    var achouY = -1
-                    var txtTela = ""
-                    for (block in vt.textBlocks) {
-                        for (line in block.lines) {
-                            txtTela += line.text + " | "
-                            val t = line.text.lowercase()
-                            if (t.contains("vencedor") || t.contains("vencedo") || t.contains("encedor") || t.contains("venced")) {
-                                achouY = (line.boundingBox?.centerY() ?: 0) * 2
-                            }
-                        }
-                    }
-                    if (achouY == -1) {
-                        ultimoOcr = "AGUARDANDO VENCEDOR..."
-                        atualizar()
-                        processando = false
-                        return@addOnSuccessListener
-                    }
-                    // ACHOU! O NÚMERO GIGANTE TÁ LOGO ABAIXO DA PALAVRA
-                    lerNumeroAbaixo(bmpFull, achouY)
-                }.addOnFailureListener { processando = false }
-        } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
-    }
-
-    fun lerNumeroAbaixo(bmpFull: Bitmap, yVencedor: Int) {
-        try {
-            // Pega a faixa logo abaixo da palavra "Numero vencedor"
-            val y0 = (yVencedor + bmpFull.height * 0.01).toInt().coerceAtLeast(0)
-            val h = (bmpFull.height * 0.10).toInt()
-            val y0c = y0.coerceAtMost(bmpFull.height - h - 1)
-            val x0 = (bmpFull.width * 0.25).toInt()
-            val w = (bmpFull.width * 0.50).toInt()
-            val bmpNum = Bitmap.createBitmap(bmpFull, x0, y0c, w, h)
-            val bmpZoom = Bitmap.createScaledBitmap(bmpNum, bmpNum.width * 3, bmpNum.height * 3, true)
-            val input = InputImage.fromBitmap(bmpZoom, 0)
-            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
-                .addOnSuccessListener { vt ->
-                    val nums = extrairNumerosCentro(vt.text)
-                    ultimoOcr = "VENCEDOR TXT [${vt.text.trim().replace("\n", ",")}]"
-                    // 24 | 16 | 33 -> o do meio é o vencedor
-                    val vencedor = if (nums.size >= 3) nums[1] else if (nums.size == 1) nums[0] else if (nums.size == 2) nums[0] else null
-                    if (vencedor == null || vencedor == ultimoVencedor) { processando = false; return@addOnSuccessListener }
-                    if (historico.isEmpty()) {
-                        lerColunaLimpa(bmpFull, vencedor)
-                    } else {
-                        ultimoVencedor = vencedor
-                        historico.add(vencedor)
-                        processarAba3(vencedor)
-                        ultimoOcr = "VENCEDOR $vencedor"
-                        atualizar()
-                        processando = false
-                    }
-                }.addOnFailureListener { processando = false }
-        } catch (e: Exception) { processando = false }
-    }
-
-    fun lerColunaLimpa(bmpFull: Bitmap, vencedor: Int) {
-        try {
+            // SÓ OS 2 DE CIMA: 20, 32
             val y0 = (bmpFull.height * 0.30).toInt()
-            val hCrop = (bmpFull.height * 0.52).toInt()
-            val wCrop = (bmpFull.width * 0.10).toInt()
+            val hCrop = (bmpFull.height * 0.06).toInt()
+            val wCrop = (bmpFull.width * 0.12).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
-            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 3, bmpHist.height * 3, true)
+            try { imgDebug.setImageBitmap(bmpHist) } catch (_: Exception) {}
+            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
                     val lista = extrairPorLinha(vt)
-                    if (lista.isNotEmpty() && lista[0] == vencedor) {
+                    val chave = lista.joinToString(",")
+                    ultimoOcr = chave
+                    if (lista.isEmpty()) { processando = false; return@addOnSuccessListener }
+                    if (chave != leuAnterior) { leuAnterior = chave; atualizar(); processando = false; return@addOnSuccessListener }
+                    if (chave == leuConfirmado) { atualizar(); processando = false; return@addOnSuccessListener }
+                    leuConfirmado = chave
+                    if (historico.isEmpty()) {
                         for (n in lista.reversed()) { historico.add(n); processarAba3(n) }
-                        ultimoVencedor = vencedor
-                        ultimoOcr = "VENCEDOR $vencedor | COL ${lista.joinToString(",")}"
                     } else {
-                        historico.add(vencedor)
-                        processarAba3(vencedor)
-                        ultimoVencedor = vencedor
-                        ultimoOcr = "VENCEDOR $vencedor (só gigante)"
+                        val novo = lista[0]
+                        if (historico.last() != novo) {
+                            historico.add(novo)
+                            processarAba3(novo)
+                        }
                     }
                     atualizar()
                     processando = false
-                }.addOnFailureListener {
-                    historico.add(vencedor); processarAba3(vencedor); ultimoVencedor = vencedor; atualizar(); processando = false
-                }
-        } catch (e: Exception) {
-            historico.add(vencedor); processarAba3(vencedor); ultimoVencedor = vencedor; atualizar(); processando = false
-        }
-    }
-
-    fun extrairNumerosCentro(texto: String): List<Int> {
-        val out = mutableListOf<Int>()
-        var t = texto.uppercase().replace("O", "0").replace("Q", "0")
-        t = t.replace(Regex("[^0-9 ]"), " ")
-        for (p in t.split(Regex("\\s+")).filter { it.isNotEmpty() }) {
-            if (p.length <= 2) { val n = p.toIntOrNull() ?: continue; if (n in 0..36) out.add(n) }
-        }
-        return out
+                }.addOnFailureListener { processando = false }
+        } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
     }
 
     fun extrairPorLinha(vt: Text): List<Int> {
@@ -260,7 +193,7 @@ class OverlayService : Service() {
         for (block in vt.textBlocks) {
             for (line in block.lines) {
                 val top = line.boundingBox?.top ?: 0
-                var txt = line.text.trim().uppercase().replace("O", "0").replace("Q", "0")
+                var txt = line.text.trim().uppercase().replace("O", "0").replace("Q", "0").replace("D", "0")
                 txt = txt.replace(Regex("[^0-9]"), "")
                 if (txt.isEmpty()) continue
                 if (txt.length > 2) continue
@@ -333,7 +266,7 @@ class OverlayService : Service() {
             val acerto = if (total > 0) green * 100 / total else 0
             txtUlt.text = numerosColoridos("HIS: ", ultimos)
             val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
-            txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt\n$ultimoOcr"
+            txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt\nLEU: [$ultimoOcr]"
         } catch (e: Exception) {}
     }
 
