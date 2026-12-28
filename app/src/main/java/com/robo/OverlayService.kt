@@ -18,7 +18,6 @@ import android.view.*
 import android.widget.*
 import androidx.core.app.NotificationCompat
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
@@ -45,6 +44,7 @@ class OverlayService : Service() {
     var reader: ImageReader? = null
     var vdisplay: VirtualDisplay? = null
     var processando = false
+    var ultimoOcr = ""
     val handler = Handler(Looper.getMainLooper())
 
     val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
@@ -150,35 +150,33 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            // SÓ O PRIMEIRO QUADRADINHO DA COLUNA - O NÚMERO MAIS NOVO
-            // Não lê a coluna toda, por isso não quebra 21 em 2 e 1
-            val y0 = (bmpFull.height * 0.325).toInt()
-            val hCrop = (bmpFull.height * 0.055).toInt()
-            val wCrop = (bmpFull.width * 0.09).toInt()
+            // CORTE SUBIDO - PEGA O 31 INTEIRO, SEM CORTAR EM CIMA NEM PEGAR O 6 DEBAIXO
+            val y0 = (bmpFull.height * 0.288).toInt()
+            val hCrop = (bmpFull.height * 0.050).toInt()
+            val wCrop = (bmpFull.width * 0.095).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
             val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 6, bmpHist.height * 6, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
+                    ultimoOcr = vt.text.trim()
                     val novo = extrairUmNumero(vt.text)
                     if (novo != null) {
                         if (historico.isEmpty() || historico.last() != novo) {
                             historico.add(novo)
                             processarAba3(novo)
-                            atualizar()
                         }
                     }
+                    atualizar()
                     processando = false
                 }.addOnFailureListener { processando = false }
         } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
     }
 
-    // PEGA SÓ 1 NÚMERO DO QUADRADINHO, O -> 0
     fun extrairUmNumero(texto: String): Int? {
         var t = texto.trim().uppercase().replace("O", "0").replace("Q", "0").replace("D", "0")
         t = t.replace(Regex("[^0-9]"), "")
         if (t.isEmpty()) return null
-        // Se veio "2411" grudado, pega só os 2 primeiros = o número de cima
         if (t.length > 2) t = t.substring(0, 2)
         val n = t.toIntOrNull() ?: return null
         if (n !in 0..36) return null
@@ -240,7 +238,8 @@ class OverlayService : Service() {
             val acerto = if (total > 0) green * 100 / total else 0
             txtUlt.text = numerosColoridos("HIS: ", ultimos)
             val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
-            txtStats.text = "GREEN $green RED $red $acerto% | G1 $g1 G2 $g2 G3 $g3 | ENT: $entTxt"
+            // MOSTRA O QUE ELE LEU PRA CALIBRAR - SE APARECER DIFERENTE DO NÚMERO DA TELA, ME MANDA O PRINT
+            txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt\nLEU: [$ultimoOcr]"
         } catch (e: Exception) {}
     }
 
