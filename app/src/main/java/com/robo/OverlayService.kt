@@ -95,7 +95,6 @@ class OverlayService : Service() {
     fun criarOverlay() {
         try {
             wm = getSystemService(WINDOW_SERVICE) as WindowManager
-            // OVERLAY FINO - NÃO TAMPA A COLUNA DA ESQUERDA
             view = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#F20B0B1A")); setPadding(10, 6, 10, 6) }
             val lbl = TextView(this).apply { text = "RAFIGASP"; setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER }
             view.addView(lbl)
@@ -133,7 +132,7 @@ class OverlayService : Service() {
             }, handler)
             vdisplay = projection?.createVirtualDisplay("robo", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
             handler.postDelayed(object : Runnable {
-                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 2500) }
+                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 2000) }
             }, 2000)
         } catch (e: Exception) { try { txtUlt.text = "ERRO: " + e.message } catch (_: Exception) {} }
     }
@@ -151,28 +150,22 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            // AGORA O OVERLAY É FINO, ENTÃO COMEÇA LÁ EM CIMA, PEGANDO O 1, 21, 11, 2, 23, 0...
-            val y0 = (bmpFull.height * 0.20).toInt()
-            val hCrop = (bmpFull.height * 0.62).toInt()
-            val wCrop = (bmpFull.width * 0.10).toInt()
+            // SÓ O PRIMEIRO QUADRADINHO DA COLUNA - O NÚMERO MAIS NOVO
+            // Não lê a coluna toda, por isso não quebra 21 em 2 e 1
+            val y0 = (bmpFull.height * 0.325).toInt()
+            val hCrop = (bmpFull.height * 0.055).toInt()
+            val wCrop = (bmpFull.width * 0.09).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
-            // ZOOM IGUAL NOS 2 LADOS, SEM DISTORCER
-            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 3, bmpHist.height * 3, true)
+            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 6, bmpHist.height * 6, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
-                    val lista = extrairPorLinha(vt)
-                    if (lista.isNotEmpty()) {
-                        if (historico.isEmpty() && lista.size > 1) {
-                            for (n in lista.reversed()) { historico.add(n); processarAba3(n) }
+                    val novo = extrairUmNumero(vt.text)
+                    if (novo != null) {
+                        if (historico.isEmpty() || historico.last() != novo) {
+                            historico.add(novo)
+                            processarAba3(novo)
                             atualizar()
-                        } else {
-                            val novo = lista[0]
-                            if (historico.isEmpty() || historico.last() != novo) {
-                                historico.add(novo)
-                                processarAba3(novo)
-                                atualizar()
-                            }
                         }
                     }
                     processando = false
@@ -180,32 +173,16 @@ class OverlayService : Service() {
         } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
     }
 
-    fun extrairPorLinha(vt: Text): List<Int> {
-        val linhas = mutableListOf<Pair<Int, String>>()
-        for (block in vt.textBlocks) {
-            for (line in block.lines) {
-                val top = line.boundingBox?.top ?: 0
-                var txt = line.text.trim().uppercase()
-                txt = txt.replace("O", "0").replace("Q", "0").replace("D", "0")
-                txt = txt.replace(Regex("[^0-9]"), "")
-                if (txt.isNotEmpty()) linhas.add(Pair(top, txt))
-            }
-        }
-        linhas.sortBy { it.first }
-        val out = mutableListOf<Int>()
-        for ((_, t) in linhas) {
-            if (t.length <= 2) {
-                val n = t.toIntOrNull() ?: continue
-                if (n in 0..36) out.add(n)
-            }
-        }
-        // TIRA DUPLICATA SEGUIDA QUE O OCR INVENTA (ex: 23 23)
-        val limpo = mutableListOf<Int>()
-        for (n in out) {
-            if (limpo.size >= 2 && limpo[limpo.size-1] == n && limpo[limpo.size-2] == n) continue
-            limpo.add(n)
-        }
-        return limpo
+    // PEGA SÓ 1 NÚMERO DO QUADRADINHO, O -> 0
+    fun extrairUmNumero(texto: String): Int? {
+        var t = texto.trim().uppercase().replace("O", "0").replace("Q", "0").replace("D", "0")
+        t = t.replace(Regex("[^0-9]"), "")
+        if (t.isEmpty()) return null
+        // Se veio "2411" grudado, pega só os 2 primeiros = o número de cima
+        if (t.length > 2) t = t.substring(0, 2)
+        val n = t.toIntOrNull() ?: return null
+        if (n !in 0..36) return null
+        return n
     }
 
     fun processarAba3(novo: Int) {
