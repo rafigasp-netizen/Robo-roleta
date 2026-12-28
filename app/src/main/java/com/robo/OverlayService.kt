@@ -134,7 +134,7 @@ class OverlayService : Service() {
             }, handler)
             vdisplay = projection?.createVirtualDisplay("robo", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
             handler.postDelayed(object : Runnable {
-                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 1500) }
+                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 1200) }
             }, 2000)
         } catch (e: Exception) { try { txtUlt.text = "ERRO: " + e.message } catch (_: Exception) {} }
     }
@@ -153,34 +153,48 @@ class OverlayService : Service() {
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
 
-            // 1 - LÊ O CENTRO ONDE APARECE "Numero vencedor" COM O NÚMERO GIGANTE
-            // No vídeo: 24 | 16 | 33 - o do meio é o vencedor
-            val cx0 = (bmpFull.width * 0.32).toInt()
-            val cy0 = (bmpFull.height * 0.28).toInt()
-            val cw = (bmpFull.width * 0.36).toInt()
-            val ch = (bmpFull.height * 0.18).toInt()
+            // CORTE SÓ NA FAIXA DO "Numero vencedor" - SEM PEGAR A MESA 0,1,2,3...
+            val cx0 = (bmpFull.width * 0.30).toInt()
+            val cy0 = (bmpFull.height * 0.26).toInt()
+            val cw = (bmpFull.width * 0.40).toInt()
+            val ch = (bmpFull.height * 0.10).toInt()
             val bmpCentro = Bitmap.createBitmap(bmpFull, cx0, cy0, cw, ch)
             val bmpCentroZoom = Bitmap.createScaledBitmap(bmpCentro, bmpCentro.width * 3, bmpCentro.height * 3, true)
             val inputCentro = InputImage.fromBitmap(bmpCentroZoom, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(inputCentro)
                 .addOnSuccessListener { vtCentro ->
                     val txtCentro = vtCentro.text
-                    // Só continua se for a tela de vencedor - tem que ter "vencedor" ou 3 números grandes
-                    val ehVencedor = txtCentro.lowercase().contains("vencedor") || extrairNumerosCentro(txtCentro).size >= 2
+                    // CORRIGIDO: SÓ VALE SE TIVER A PALAVRA "vencedor"
+                    // Antes tava valendo só por ter 2 números, aí ele lia a mesa 0,1,2...
+                    val ehVencedor = txtCentro.lowercase().contains("vencedor") || txtCentro.lowercase().contains("vencedo") || txtCentro.lowercase().contains("encedor")
                     if (!ehVencedor) {
-                        ultimoOcr = "AGUARDANDO..."
+                        ultimoOcr = "AGUARDANDO VENCEDOR..."
                         atualizar()
                         processando = false
                         return@addOnSuccessListener
                     }
-                    val numsCentro = extrairNumerosCentro(txtCentro)
-                    // O do meio é o vencedor - ex: 24,16,33 -> vencedor 16
-                    val vencedor = if (numsCentro.size >= 3) numsCentro[1] else if (numsCentro.size == 1) numsCentro[0] else null
-                    if (vencedor == null || vencedor == ultimoVencedor) {
-                        processando = false
-                        return@addOnSuccessListener
-                    }
-                    // SE FOR A PRIMEIRA VEZ, LÊ A COLUNA TODA QUE TÁ LIMPA NESSA HORA
+                    // Se tem "vencedor", o número gigante tá logo abaixo - lê um corte maior só nessa hora
+                    lerNumeroGigante(bmpFull)
+                }.addOnFailureListener { processando = false }
+        } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
+    }
+
+    fun lerNumeroGigante(bmpFull: Bitmap) {
+        try {
+            // NÚMERO GIGANTE NO MEIO: ex 24 | 16 | 33 - o do meio é o vencedor
+            val cx0 = (bmpFull.width * 0.32).toInt()
+            val cy0 = (bmpFull.height * 0.35).toInt()
+            val cw = (bmpFull.width * 0.36).toInt()
+            val ch = (bmpFull.height * 0.08).toInt()
+            val bmpNum = Bitmap.createBitmap(bmpFull, cx0, cy0, cw, ch)
+            val bmpZoom = Bitmap.createScaledBitmap(bmpNum, bmpNum.width * 3, bmpNum.height * 3, true)
+            val input = InputImage.fromBitmap(bmpZoom, 0)
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
+                .addOnSuccessListener { vt ->
+                    val nums = extrairNumerosCentro(vt.text)
+                    ultimoOcr = "CENTRO [${vt.text.trim().replace("\n", ",")}]"
+                    val vencedor = if (nums.size >= 3) nums[1] else if (nums.size == 1) nums[0] else null
+                    if (vencedor == null || vencedor == ultimoVencedor) { processando = false; return@addOnSuccessListener }
                     if (historico.isEmpty()) {
                         lerColunaLimpa(bmpFull, vencedor)
                     } else {
@@ -192,12 +206,11 @@ class OverlayService : Service() {
                         processando = false
                     }
                 }.addOnFailureListener { processando = false }
-        } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
+        } catch (e: Exception) { processando = false }
     }
 
     fun lerColunaLimpa(bmpFull: Bitmap, vencedor: Int) {
         try {
-            // COLUNA DA ESQUERDA NESSA HORA TÁ LIMPA, SEM ROLETA POR CIMA
             val y0 = (bmpFull.height * 0.30).toInt()
             val hCrop = (bmpFull.height * 0.52).toInt()
             val wCrop = (bmpFull.width * 0.10).toInt()
@@ -207,16 +220,15 @@ class OverlayService : Service() {
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
                     val lista = extrairPorLinha(vt)
-                    ultimoOcr = "VENCEDOR $vencedor | COL ${lista.joinToString(",")}"
                     if (lista.isNotEmpty() && lista[0] == vencedor) {
-                        // Coluna tá certa, carrega tudo do mais velho pro mais novo
                         for (n in lista.reversed()) { historico.add(n); processarAba3(n) }
                         ultimoVencedor = vencedor
+                        ultimoOcr = "VENCEDOR $vencedor | COL ${lista.joinToString(",")}"
                     } else {
-                        // Se a coluna falhar, usa só o vencedor gigante que é 100% certo
                         historico.add(vencedor)
                         processarAba3(vencedor)
                         ultimoVencedor = vencedor
+                        ultimoOcr = "VENCEDOR $vencedor (só gigante)"
                     }
                     atualizar()
                     processando = false
