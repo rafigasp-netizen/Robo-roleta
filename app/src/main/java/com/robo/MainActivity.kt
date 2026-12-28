@@ -8,12 +8,11 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
-import android.widget.ImageView
 import android.widget.LinearLayout
 
 class MainActivity : Activity() {
     lateinit var web: WebView
-    val linkCasa = "https://app.dinastiabet.com"
+    val linkCasa = "https://app.dinastiadasorte.vip/pr/cX0GFEws"
     val REQ = 1001
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -22,18 +21,6 @@ class MainActivity : Activity() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-
-        // FOTO RAFIGASP NO LUGAR DO ROBÔ
-        val imgLogo = ImageView(this).apply {
-            setImageResource(R.drawable.rafigasp)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                320
-            )
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            adjustViewBounds = true
-        }
-        layout.addView(imgLogo)
 
         val btnIniciar = Button(this).apply {
             text = "▶ INICIAR ROBÔ"
