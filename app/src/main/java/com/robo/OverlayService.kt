@@ -47,6 +47,7 @@ class OverlayService : Service() {
     var processando = false
     var ultimoOcr = ""
     var ultimoVencedor = -1
+    var bmpAtual: Bitmap? = null
     val handler = Handler(Looper.getMainLooper())
 
     val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
@@ -134,7 +135,7 @@ class OverlayService : Service() {
             }, handler)
             vdisplay = projection?.createVirtualDisplay("robo", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
             handler.postDelayed(object : Runnable {
-                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 1200) }
+                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 800) }
             }, 2000)
         } catch (e: Exception) { try { txtUlt.text = "ERRO: " + e.message } catch (_: Exception) {} }
     }
@@ -152,48 +153,52 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-
-            // CORTE SÓ NA FAIXA DO "Numero vencedor" - SEM PEGAR A MESA 0,1,2,3...
-            val cx0 = (bmpFull.width * 0.30).toInt()
-            val cy0 = (bmpFull.height * 0.26).toInt()
-            val cw = (bmpFull.width * 0.40).toInt()
-            val ch = (bmpFull.height * 0.10).toInt()
-            val bmpCentro = Bitmap.createBitmap(bmpFull, cx0, cy0, cw, ch)
-            val bmpCentroZoom = Bitmap.createScaledBitmap(bmpCentro, bmpCentro.width * 3, bmpCentro.height * 3, true)
-            val inputCentro = InputImage.fromBitmap(bmpCentroZoom, 0)
-            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(inputCentro)
-                .addOnSuccessListener { vtCentro ->
-                    val txtCentro = vtCentro.text
-                    // CORRIGIDO: SÓ VALE SE TIVER A PALAVRA "vencedor"
-                    // Antes tava valendo só por ter 2 números, aí ele lia a mesa 0,1,2...
-                    val ehVencedor = txtCentro.lowercase().contains("vencedor") || txtCentro.lowercase().contains("vencedo") || txtCentro.lowercase().contains("encedor")
-                    if (!ehVencedor) {
+            bmpAtual = bmpFull
+            // PROCURA "VENCEDOR" NA TELA TODA - ONDE ESTIVER, SEM CORTE FIXO
+            val bmpPequeno = Bitmap.createScaledBitmap(bmpFull, bmpFull.width / 2, bmpFull.height / 2, true)
+            val input = InputImage.fromBitmap(bmpPequeno, 0)
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
+                .addOnSuccessListener { vt ->
+                    var achouY = -1
+                    var txtTela = ""
+                    for (block in vt.textBlocks) {
+                        for (line in block.lines) {
+                            txtTela += line.text + " | "
+                            val t = line.text.lowercase()
+                            if (t.contains("vencedor") || t.contains("vencedo") || t.contains("encedor") || t.contains("venced")) {
+                                achouY = (line.boundingBox?.centerY() ?: 0) * 2
+                            }
+                        }
+                    }
+                    if (achouY == -1) {
                         ultimoOcr = "AGUARDANDO VENCEDOR..."
                         atualizar()
                         processando = false
                         return@addOnSuccessListener
                     }
-                    // Se tem "vencedor", o número gigante tá logo abaixo - lê um corte maior só nessa hora
-                    lerNumeroGigante(bmpFull)
+                    // ACHOU! O NÚMERO GIGANTE TÁ LOGO ABAIXO DA PALAVRA
+                    lerNumeroAbaixo(bmpFull, achouY)
                 }.addOnFailureListener { processando = false }
         } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
     }
 
-    fun lerNumeroGigante(bmpFull: Bitmap) {
+    fun lerNumeroAbaixo(bmpFull: Bitmap, yVencedor: Int) {
         try {
-            // NÚMERO GIGANTE NO MEIO: ex 24 | 16 | 33 - o do meio é o vencedor
-            val cx0 = (bmpFull.width * 0.32).toInt()
-            val cy0 = (bmpFull.height * 0.35).toInt()
-            val cw = (bmpFull.width * 0.36).toInt()
-            val ch = (bmpFull.height * 0.08).toInt()
-            val bmpNum = Bitmap.createBitmap(bmpFull, cx0, cy0, cw, ch)
+            // Pega a faixa logo abaixo da palavra "Numero vencedor"
+            val y0 = (yVencedor + bmpFull.height * 0.01).toInt().coerceAtLeast(0)
+            val h = (bmpFull.height * 0.10).toInt()
+            val y0c = y0.coerceAtMost(bmpFull.height - h - 1)
+            val x0 = (bmpFull.width * 0.25).toInt()
+            val w = (bmpFull.width * 0.50).toInt()
+            val bmpNum = Bitmap.createBitmap(bmpFull, x0, y0c, w, h)
             val bmpZoom = Bitmap.createScaledBitmap(bmpNum, bmpNum.width * 3, bmpNum.height * 3, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
                     val nums = extrairNumerosCentro(vt.text)
-                    ultimoOcr = "CENTRO [${vt.text.trim().replace("\n", ",")}]"
-                    val vencedor = if (nums.size >= 3) nums[1] else if (nums.size == 1) nums[0] else null
+                    ultimoOcr = "VENCEDOR TXT [${vt.text.trim().replace("\n", ",")}]"
+                    // 24 | 16 | 33 -> o do meio é o vencedor
+                    val vencedor = if (nums.size >= 3) nums[1] else if (nums.size == 1) nums[0] else if (nums.size == 2) nums[0] else null
                     if (vencedor == null || vencedor == ultimoVencedor) { processando = false; return@addOnSuccessListener }
                     if (historico.isEmpty()) {
                         lerColunaLimpa(bmpFull, vencedor)
