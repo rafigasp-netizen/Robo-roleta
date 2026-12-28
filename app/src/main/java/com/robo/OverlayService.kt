@@ -28,7 +28,6 @@ class OverlayService : Service() {
     lateinit var txtUlt: TextView
     lateinit var txtStats: TextView
     lateinit var btnLeitura: Button
-    lateinit var imgDebug: ImageView
     var leituraAtiva = false
     var historico = mutableListOf<Int>()
     var green = 0; var red = 0; var redMax = 0; var redSeq = 0
@@ -115,8 +114,6 @@ class OverlayService : Service() {
             txtUlt = TextView(this).apply { text = "HIS: ---"; setTextColor(Color.WHITE); textSize = 14f }
             txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0% | ENT: ---"; setTextColor(Color.WHITE); textSize = 12f }
             view.addView(txtUlt); view.addView(txtStats)
-            imgDebug = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(200, 90); setBackgroundColor(Color.YELLOW) }
-            view.addView(imgDebug)
             val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
             wm.addView(view, params)
         } catch (e: Exception) { e.printStackTrace() }
@@ -152,7 +149,6 @@ class OverlayService : Service() {
             val hCrop = (bmpFull.height * 0.06).toInt()
             val wCrop = (bmpFull.width * 0.12).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
-            try { imgDebug.setImageBitmap(bmpHist) } catch (_: Exception) {}
             val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
