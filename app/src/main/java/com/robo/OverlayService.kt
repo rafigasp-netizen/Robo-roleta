@@ -119,7 +119,7 @@ class OverlayService : Service() {
             txtUlt = TextView(this).apply { text = "HIS: ---"; setTextColor(Color.WHITE); textSize = 14f }
             txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0% | ENT: ---"; setTextColor(Color.WHITE); textSize = 12f }
             view.addView(txtUlt); view.addView(txtStats)
-            imgDebug = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(200, 80); setBackgroundColor(Color.YELLOW) }
+            imgDebug = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(200, 90); setBackgroundColor(Color.YELLOW) }
             view.addView(imgDebug)
             val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
@@ -156,9 +156,9 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            // SÓ OS 2 DE CIMA: 20, 32
-            val y0 = (bmpFull.height * 0.30).toInt()
-            val hCrop = (bmpFull.height * 0.06).toInt()
+            // SÓ OS 2 DE CIMA - SUBIDO PRA PEGAR O 36 INTEIRO + O 14 INTEIRO
+            val y0 = (bmpFull.height * 0.285).toInt()
+            val hCrop = (bmpFull.height * 0.07).toInt()
             val wCrop = (bmpFull.width * 0.12).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
             try { imgDebug.setImageBitmap(bmpHist) } catch (_: Exception) {}
