@@ -50,7 +50,6 @@ class OverlayService : Service() {
     var leuAnterior = ""
     var leuConfirmado = ""
     val handler = Handler(Looper.getMainLooper())
-
     val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
     fun corNumero(n: Int): Int {
         return when {
@@ -75,9 +74,7 @@ class OverlayService : Service() {
     fun botaoGrande(txt: String): Button {
         return Button(this).apply { text = txt; textSize = 11f; setPadding(2, 2, 2, 2); layoutParams = LinearLayout.LayoutParams(0, 90, 1f) }
     }
-
     override fun onBind(intent: Intent?): IBinder? = null
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
             val ch = NotificationChannel("robo", "Robo", NotificationManager.IMPORTANCE_LOW)
@@ -95,7 +92,6 @@ class OverlayService : Service() {
         } catch (e: Exception) { e.printStackTrace() }
         return START_NOT_STICKY
     }
-
     fun criarOverlay() {
         try {
             wm = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -121,13 +117,10 @@ class OverlayService : Service() {
             view.addView(txtUlt); view.addView(txtStats)
             imgDebug = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(200, 90); setBackgroundColor(Color.YELLOW) }
             view.addView(imgDebug)
-            val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
+            val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
             wm.addView(view, params)
         } catch (e: Exception) { e.printStackTrace() }
     }
-
     fun iniciarCaptura() {
         try {
             val metrics = resources.displayMetrics
@@ -142,7 +135,6 @@ class OverlayService : Service() {
             }, 2000)
         } catch (e: Exception) { try { txtUlt.text = "ERRO: " + e.message } catch (_: Exception) {} }
     }
-
     fun lerTela() {
         if (processando) return
         val img = reader?.acquireLatestImage() ?: return
@@ -156,7 +148,6 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            // SÓ OS 2 DE CIMA - SUBIDO PRA PEGAR O 36 INTEIRO + O 14 INTEIRO
             val y0 = (bmpFull.height * 0.285).toInt()
             val hCrop = (bmpFull.height * 0.07).toInt()
             val wCrop = (bmpFull.width * 0.12).toInt()
@@ -187,7 +178,6 @@ class OverlayService : Service() {
                 }.addOnFailureListener { processando = false }
         } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
     }
-
     fun extrairPorLinha(vt: Text): List<Int> {
         val linhas = mutableListOf<Pair<Int, Int>>()
         for (block in vt.textBlocks) {
@@ -210,7 +200,6 @@ class OverlayService : Service() {
         }
         return out
     }
-
     fun processarAba3(novo: Int) {
         if (aguardandoErro && entradaColunas != null) {
             val acertou = novo == 0 || colunaPadrao(novo) in entradaColunas!!
@@ -241,7 +230,6 @@ class OverlayService : Service() {
             }
         }
     }
-
     fun tocarSirene() {
         try {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
@@ -258,7 +246,6 @@ class OverlayService : Service() {
             }
         } catch (e: Exception) {}
     }
-
     fun atualizar() {
         try {
             val ultimos = historico.takeLast(15).reversed()
@@ -269,7 +256,6 @@ class OverlayService : Service() {
             txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt\nLEU: [$ultimoOcr]"
         } catch (e: Exception) {}
     }
-
     override fun onDestroy() {
         try { if (::wm.isInitialized && ::view.isInitialized) wm.removeView(view) } catch (e: Exception) {}
         try { vdisplay?.release() } catch (e: Exception) {}
