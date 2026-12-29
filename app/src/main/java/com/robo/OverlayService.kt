@@ -95,8 +95,6 @@ class OverlayService : Service() {
         try {
             wm = getSystemService(WINDOW_SERVICE) as WindowManager
             view = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#F20B0B1A")); setPadding(10, 6, 10, 6) }
-            val lbl = TextView(this).apply { text = "RAFIGASP"; setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER }
-            view.addView(lbl)
             val linhaBtn = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             btnLeitura = botaoGrande("▶ LER")
             btnLeitura.setOnClickListener {
@@ -249,7 +247,7 @@ class OverlayService : Service() {
             val acerto = if (total > 0) green * 100 / total else 0
             txtUlt.text = numerosColoridos("HIS: ", ultimos)
             val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
-            txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt\nLEU: [$ultimoOcr]"
+            txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt"
         } catch (e: Exception) {}
     }
     override fun onDestroy() {
