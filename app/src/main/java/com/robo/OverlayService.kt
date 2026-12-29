@@ -90,20 +90,6 @@ class OverlayService : Service() {
     fun botaoGrande(txt: String): Button {
         return Button(this).apply { text = txt; textSize = 11f; setPadding(2, 2, 2, 2); layoutParams = LinearLayout.LayoutParams(0, 90, 1f) }
     }
-    fun melhorarContraste(bmp: Bitmap): Bitmap {
-        val out = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val paint = Paint()
-        val cm = ColorMatrix()
-        cm.setSaturation(0f)
-        val contraste = ColorMatrix()
-        val arr = floatArrayOf(2.2f,0f,0f,0f,-60f, 0f,2.2f,0f,0f,-60f, 0f,0f,2.2f,0f,-60f, 0f,0f,0f,1f,0f)
-        contraste.set(arr)
-        cm.postConcat(contraste)
-        paint.colorFilter = ColorMatrixColorFilter(cm)
-        canvas.drawBitmap(bmp, 0f, 0f, paint)
-        return out
-    }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
@@ -127,7 +113,7 @@ class OverlayService : Service() {
         try {
             val metrics = resources.displayMetrics
             val y0 = (metrics.heightPixels * 0.325).toInt()
-            val hCrop = (metrics.heightPixels * 0.035).toInt()
+            val hCrop = (metrics.heightPixels * 0.045).toInt()
             val wCrop = (metrics.widthPixels * 0.13).toInt()
             debugView = View(this).apply {
                 val d = GradientDrawable()
@@ -197,7 +183,18 @@ class OverlayService : Service() {
     }
     fun lerTela() {
         if (processando) return
-        val img = reader?.acquireLatestImage() ?: return
+        // ESCONDE O AMARELO ANTES DO PRINT, senao ele tampa o numero
+        try { if (::debugView.isInitialized) debugView.visibility = View.INVISIBLE } catch (_: Exception) {}
+        // Espera 80ms pro amarelo sumir da tela antes de tirar o print
+        handler.postDelayed({
+            lerTelaDepoisDeEsconder()
+        }, 80)
+    }
+    fun lerTelaDepoisDeEsconder() {
+        val img = reader?.acquireLatestImage() ?: run {
+            try { if (::debugView.isInitialized) debugView.visibility = View.VISIBLE } catch (_: Exception) {}
+            return
+        }
         processando = true
         try {
             val planes = img.planes
@@ -209,16 +206,15 @@ class OverlayService : Service() {
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
             val y0 = (bmpFull.height * 0.325).toInt()
-            val hCrop = (bmpFull.height * 0.035).toInt()
+            val hCrop = (bmpFull.height * 0.045).toInt()
             val wCrop = (bmpFull.width * 0.13).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
             val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
-            val bmpFinal = melhorarContraste(bmpZoom)
-            val input = InputImage.fromBitmap(bmpFinal, 0)
+            val input = InputImage.fromBitmap(bmpZoom, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
+                    try { if (::debugView.isInitialized) debugView.visibility = View.VISIBLE } catch (_: Exception) {}
                     val txtBruto = vt.text.trim()
-                    ultimoDebug = "OCR bruto: [$txtBruto]"
                     val novo = extrairUnicoNumero(vt)
                     if (novo == null) {
                         ultimoDebug = "OCR bruto: [$txtBruto] -> VAZIO"
@@ -242,11 +238,16 @@ class OverlayService : Service() {
                     leuAnterior = -1; contadorConfirmacao = 0
                     atualizar(); processando = false
                 }.addOnFailureListener {
+                    try { if (::debugView.isInitialized) debugView.visibility = View.VISIBLE } catch (_: Exception) {}
                     ultimoDebug = "OCR FALHOU"
                     try { txtDebug.text = "DEBUG: $ultimoDebug" } catch (_: Exception) {}
                     processando = false
                 }
-        } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
+        } catch (e: Exception) {
+            processando = false
+            try { if (::debugView.isInitialized) debugView.visibility = View.VISIBLE } catch (_: Exception) {}
+            try { img.close() } catch (_: Exception) {}
+        }
     }
     fun extrairUnicoNumero(vt: Text): Int? {
         val itens = mutableListOf<Pair<Int, String>>()
