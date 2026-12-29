@@ -28,8 +28,10 @@ class OverlayService : Service() {
     lateinit var view: LinearLayout
     lateinit var layoutUlt: LinearLayout
     lateinit var txtStats: TextView
+    lateinit var txtDebug: TextView
     lateinit var gridNumeros: GridLayout
     lateinit var btnLeitura: Button
+    lateinit var debugView: View
     var leituraAtiva = false
     var historico = mutableListOf<Int>()
     var green = 0; var red = 0; var redMax = 0; var redSeq = 0
@@ -49,6 +51,7 @@ class OverlayService : Service() {
     var processando = false
     var leuAnterior = -1
     var contadorConfirmacao = 0
+    var ultimoDebug = "aguardando..."
     val handler = Handler(Looper.getMainLooper())
     val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
     fun corNumero(n: Int): Int {
@@ -114,10 +117,27 @@ class OverlayService : Service() {
                 val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 projection = mpm.getMediaProjection(code, data)
                 criarOverlay()
+                criarQuadroAmarelo()
                 iniciarCaptura()
             }
         } catch (e: Exception) { e.printStackTrace() }
         return START_NOT_STICKY
+    }
+    fun criarQuadroAmarelo() {
+        try {
+            val metrics = resources.displayMetrics
+            val y0 = (metrics.heightPixels * 0.29).toInt()
+            val hCrop = (metrics.heightPixels * 0.032).toInt()
+            val wCrop = (metrics.widthPixels * 0.13).toInt()
+            debugView = View(this).apply {
+                val d = GradientDrawable()
+                d.setColor(Color.TRANSPARENT)
+                d.setStroke(6, Color.YELLOW)
+                background = d
+            }
+            val params = WindowManager.LayoutParams(wCrop, hCrop, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = y0 }
+            wm.addView(debugView, params)
+        } catch (e: Exception) { e.printStackTrace() }
     }
     fun criarOverlay() {
         try {
@@ -152,9 +172,11 @@ class OverlayService : Service() {
             linhaUlt.addView(layoutUlt)
             view.addView(linhaUlt)
             txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0% | ENT: ---"; setTextColor(Color.WHITE); textSize = 12f }
+            txtDebug = TextView(this).apply { text = "DEBUG: aguardando..."; setTextColor(Color.YELLOW); textSize = 12f; setTypeface(null, Typeface.BOLD) }
             gridNumeros = GridLayout(this).apply { columnCount = 10; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
             view.addView(gridNumeros)
             view.addView(txtStats)
+            view.addView(txtDebug)
             val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
             wm.addView(view, params)
         } catch (e: Exception) { e.printStackTrace() }
@@ -195,8 +217,16 @@ class OverlayService : Service() {
             val input = InputImage.fromBitmap(bmpFinal, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
+                    val txtBruto = vt.text.trim()
+                    ultimoDebug = "OCR bruto: [$txtBruto]"
                     val novo = extrairUnicoNumero(vt)
-                    if (novo == null) { processando = false; return@addOnSuccessListener }
+                    if (novo == null) {
+                        ultimoDebug = "OCR bruto: [$txtBruto] -> VAZIO"
+                        try { txtDebug.text = "DEBUG: $ultimoDebug" } catch (_: Exception) {}
+                        processando = false; return@addOnSuccessListener
+                    }
+                    ultimoDebug = "OCR bruto: [$txtBruto] -> $novo"
+                    try { txtDebug.text = "DEBUG: $ultimoDebug" } catch (_: Exception) {}
                     if (historico.isNotEmpty() && historico.last() == novo) {
                         leuAnterior = novo; contadorConfirmacao = 0
                         processando = false; return@addOnSuccessListener
@@ -211,7 +241,11 @@ class OverlayService : Service() {
                     processarAba3(novo)
                     leuAnterior = -1; contadorConfirmacao = 0
                     atualizar(); processando = false
-                }.addOnFailureListener { processando = false }
+                }.addOnFailureListener {
+                    ultimoDebug = "OCR FALHOU"
+                    try { txtDebug.text = "DEBUG: $ultimoDebug" } catch (_: Exception) {}
+                    processando = false
+                }
         } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
     }
     fun extrairUnicoNumero(vt: Text): Int? {
@@ -220,7 +254,6 @@ class OverlayService : Service() {
             for (line in block.lines) {
                 val box = line.boundingBox
                 if (box == null) {
-                    // sem caixa, pula essa linha
                 } else {
                     val top = box.top
                     var txt = line.text.trim().uppercase().replace("O", "0").replace("Q", "0").replace("D", "0")
@@ -311,6 +344,7 @@ class OverlayService : Service() {
             val acerto = if (total > 0) green * 100 / total else 0
             val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
             txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt"
+            try { txtDebug.text = "DEBUG: $ultimoDebug" } catch (_: Exception) {}
             gridNumeros.removeAllViews()
             val blocos = historico.chunked(10)
             val blocosParaMostrar = blocos.reversed()
@@ -348,6 +382,7 @@ class OverlayService : Service() {
     }
     override fun onDestroy() {
         try { if (::wm.isInitialized && ::view.isInitialized) wm.removeView(view) } catch (e: Exception) {}
+        try { if (::debugView.isInitialized) wm.removeView(debugView) } catch (e: Exception) {}
         try { vdisplay?.release() } catch (e: Exception) {}
         try { reader?.close() } catch (e: Exception) {}
         try { projection?.stop() } catch (e: Exception) {}
