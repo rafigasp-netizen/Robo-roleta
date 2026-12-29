@@ -280,16 +280,20 @@ class OverlayService : Service() {
             val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
             txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt"
             gridNumeros.removeAllViews()
-            // TRAVADO EMBAIXO, NOVO EM CIMA
-            // Blocos de 10 na ordem que chegou: bloco 0 = primeiros 10 (travado), bloco 1 = proximos 10 (novo)
-            // Mostra invertido: bloco novo em cima, bloco travado embaixo
+            // TRAVADO EMBAIXO, NOVO EM CIMA, CADA BLOCO NA SUA LINHA
+            // Usa rowSpec pra forcar: bloco novo = linha 0, bloco travado = linha 1
+            // Se nao usar rowSpec, o GridLayout mistura os blocos na mesma linha
             val blocos = historico.chunked(10)
             val blocosParaMostrar = blocos.reversed()
             for ((posExibicao, bloco) in blocosParaMostrar.withIndex()) {
                 val indiceOriginal = blocos.size - 1 - posExibicao
                 for ((posNaFileira, n) in bloco.withIndex()) {
                     val quadro = FrameLayout(this).apply {
-                        layoutParams = GridLayout.LayoutParams().apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(1, 4, 1, 4) }
+                        // AQUI ESTA A CORRECAO: trava linha e coluna de cada bolinha
+                        layoutParams = GridLayout.LayoutParams(
+                            GridLayout.spec(posExibicao, 1f),
+                            GridLayout.spec(posNaFileira, 1f)
+                        ).apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; setMargins(1, 4, 1, 4) }
                     }
                     val bola = TextView(this).apply {
                         text = "$n"; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
@@ -297,8 +301,6 @@ class OverlayService : Service() {
                         layoutParams = FrameLayout.LayoutParams(78, 78, Gravity.CENTER)
                     }
                     quadro.addView(bola)
-                    // Fileira travada (a mais antiga, que agora esta embaixo) SEM marca
-                    // Fileira nova (em cima) COM marca, comparando com a de baixo
                     if (indiceOriginal > 0) {
                         val numeroDeBaixo = blocos[indiceOriginal - 1].getOrNull(posNaFileira)
                         val acertou = if (numeroDeBaixo == null) true else colunaPadrao(n) != colunaPadrao(numeroDeBaixo)
