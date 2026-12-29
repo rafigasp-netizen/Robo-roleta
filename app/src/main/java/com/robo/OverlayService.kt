@@ -90,6 +90,20 @@ class OverlayService : Service() {
     fun botaoGrande(txt: String): Button {
         return Button(this).apply { text = txt; textSize = 11f; setPadding(2, 2, 2, 2); layoutParams = LinearLayout.LayoutParams(0, 90, 1f) }
     }
+    // Deixa o numero apagado bem branco pra OCR enxergar o 2o digito
+    fun melhorarContraste(bmp: Bitmap): Bitmap {
+        val out = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint()
+        val cm = ColorMatrix()
+        cm.setSaturation(0f)
+        val contraste = ColorMatrix()
+        contraste.set(floatArrayOf(2.2f,0f,0f,0f,-60f, 0f,2.2f,0f,0f,-60f, 0f,0f,2.2f,0f,-60f, 0f,0f,0f,1f,0f))
+        cm.postConcat(contraste)
+        paint.colorFilter = ColorMatrixColorFilter(cm)
+        canvas.drawBitmap(bmp, 0f, 0f, paint)
+        return out
+    }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
@@ -157,7 +171,6 @@ class OverlayService : Service() {
                 override fun onStop() { try { stopSelf() } catch (_: Exception) {} }
             }, handler)
             vdisplay = projection?.createVirtualDisplay("robo", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
-            // RAPIDO: le a cada 800ms, nao 1500ms
             handler.postDelayed(object : Runnable {
                 override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 800) }
             }, 800)
@@ -176,23 +189,23 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val y0 = (bmpFull.height * 0.28).toInt()
-            val hCrop = (bmpFull.height * 0.08).toInt()
-            val wCrop = (bmpFull.width * 0.09).toInt()
+            // CORTE LARGO: 13% de largura pra pegar o numero inteiro, nao so o 1o digito
+            // Antes com 9% ele cortava e 33 virava 3, 32 virava 2
+            val y0 = (bmpFull.height * 0.26).toInt()
+            val hCrop = (bmpFull.height * 0.12).toInt()
+            val wCrop = (bmpFull.width * 0.13).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
             val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
-            val input = InputImage.fromBitmap(bmpZoom, 0)
+            val bmpFinal = melhorarContraste(bmpZoom)
+            val input = InputImage.fromBitmap(bmpFinal, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
                     val lista = extrairPorLinha(vt)
                     val chave = lista.joinToString(",")
                     ultimoOcr = chave
                     if (lista.isEmpty()) { processando = false; return@addOnSuccessListener }
-                    // Se ja leu igual e o deslocamento bate, aceita na hora, sem esperar 2x
-                    // Isso tira o atraso depois que fecha a aposta
                     if (chave == leuConfirmado) { atualizar(); processando = false; return@addOnSuccessListener }
                     if (chave != leuAnterior) {
-                        // Se o 2o numero bate com o ultimo do historico, e leitura nova valida, aceita direto
                         if (historico.isNotEmpty() && lista.size >= 2 && lista[1] == historico.last() && historico.last() != lista[0]) {
                             leuAnterior = chave; leuConfirmado = chave; ultimaListaValida = lista
                             historico.add(lista[0]); processarAba3(lista[0]); atualizar(); processando = false; return@addOnSuccessListener
@@ -221,9 +234,7 @@ class OverlayService : Service() {
         } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
     }
     fun extrairPorLinha(vt: Text): List<Int> {
-        // CORRECAO METADE DO NUMERO: junta digitos da mesma linha
-        // Ex: OCR devolve "2" e "1" com o mesmo top -> junta pra "21", nao 2 numeros
-        // Antes ele criava 2 numeros: 2 e 1
+        // Junta digitos da mesma linha: "3" + "3" com mesmo top = "33"
         val itens = mutableListOf<Pair<Int, String>>()
         for (block in vt.textBlocks) {
             for (line in block.lines) {
@@ -231,8 +242,6 @@ class OverlayService : Service() {
                 var txt = line.text.trim().uppercase().replace("O", "0").replace("Q", "0").replace("D", "0")
                 txt = txt.replace(Regex("[^0-9]"), "")
                 if (txt.isEmpty()) continue
-                // Se vier "21" inteiro, ja usa direto
-                // Se vier "2" e "1" separado, vai juntar pelo top igual
                 itens.add(Pair(top, txt))
             }
         }
@@ -241,7 +250,6 @@ class OverlayService : Service() {
         var topAtual = -1000
         var txtAtual = ""
         for ((top, txt) in itens) {
-            // Mesmo numero (mesma linha) se o top for quase igual, ate 30px depois do zoom
             if (top - topAtual < 30 && txtAtual.isNotEmpty()) {
                 txtAtual += txt
             } else {
