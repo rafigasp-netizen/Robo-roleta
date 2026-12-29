@@ -157,9 +157,10 @@ class OverlayService : Service() {
                 override fun onStop() { try { stopSelf() } catch (_: Exception) {} }
             }, handler)
             vdisplay = projection?.createVirtualDisplay("robo", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
+            // RAPIDO: le a cada 800ms, nao 1500ms
             handler.postDelayed(object : Runnable {
-                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 1500) }
-            }, 1500)
+                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 800) }
+            }, 800)
         } catch (e: Exception) { }
     }
     fun lerTela() {
@@ -175,8 +176,6 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            // CORTE QUE FUNCIONAVA: so a pontinha de cima do HIST, na esquerda, sem pegar a roleta
-            // Pega so os 2-3 primeiros numeros do HIST, que e o mais novo
             val y0 = (bmpFull.height * 0.28).toInt()
             val hCrop = (bmpFull.height * 0.08).toInt()
             val wCrop = (bmpFull.width * 0.09).toInt()
@@ -189,59 +188,73 @@ class OverlayService : Service() {
                     val chave = lista.joinToString(",")
                     ultimoOcr = chave
                     if (lista.isEmpty()) { processando = false; return@addOnSuccessListener }
-                    // So aceita com 2 leituras iguais, pra nao demorar e nao perder a rodada
-                    if (chave != leuAnterior) { leuAnterior = chave; contadorConfirmacao = 1; atualizar(); processando = false; return@addOnSuccessListener }
+                    // Se ja leu igual e o deslocamento bate, aceita na hora, sem esperar 2x
+                    // Isso tira o atraso depois que fecha a aposta
+                    if (chave == leuConfirmado) { atualizar(); processando = false; return@addOnSuccessListener }
+                    if (chave != leuAnterior) {
+                        // Se o 2o numero bate com o ultimo do historico, e leitura nova valida, aceita direto
+                        if (historico.isNotEmpty() && lista.size >= 2 && lista[1] == historico.last() && historico.last() != lista[0]) {
+                            leuAnterior = chave; leuConfirmado = chave; ultimaListaValida = lista
+                            historico.add(lista[0]); processarAba3(lista[0]); atualizar(); processando = false; return@addOnSuccessListener
+                        }
+                        leuAnterior = chave; contadorConfirmacao = 1; atualizar(); processando = false; return@addOnSuccessListener
+                    }
                     contadorConfirmacao++
                     if (contadorConfirmacao < 2) { atualizar(); processando = false; return@addOnSuccessListener }
-                    if (chave == leuConfirmado) { atualizar(); processando = false; return@addOnSuccessListener }
-                    // Trava do deslocamento: o 2o numero tem que ser o anterior
                     if (ultimaListaValida.isNotEmpty() && lista.size >= 2) {
                         if (lista[1] != ultimaListaValida[0]) {
-                            contadorConfirmacao = 0
-                            leuAnterior = ""
-                            processando = false
-                            return@addOnSuccessListener
+                            contadorConfirmacao = 0; leuAnterior = ""; processando = false; return@addOnSuccessListener
                         }
                     }
-                    leuConfirmado = chave
-                    ultimaListaValida = lista
+                    leuConfirmado = chave; ultimaListaValida = lista
                     if (historico.isEmpty()) {
                         for (n in lista.reversed()) { historico.add(n); processarAba3(n) }
                     } else {
                         val novo = lista[0]
                         if (historico.last() != novo) {
-                            if (lista.size >= 2 && lista[1] != historico.last()) {
-                                processando = false
-                                return@addOnSuccessListener
-                            }
-                            historico.add(novo)
-                            processarAba3(novo)
+                            if (lista.size >= 2 && lista[1] != historico.last()) { processando = false; return@addOnSuccessListener }
+                            historico.add(novo); processarAba3(novo)
                         }
                     }
-                    atualizar()
-                    processando = false
+                    atualizar(); processando = false
                 }.addOnFailureListener { processando = false }
         } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
     }
     fun extrairPorLinha(vt: Text): List<Int> {
-        val linhas = mutableListOf<Pair<Int, Int>>()
+        // CORRECAO METADE DO NUMERO: junta digitos da mesma linha
+        // Ex: OCR devolve "2" e "1" com o mesmo top -> junta pra "21", nao 2 numeros
+        // Antes ele criava 2 numeros: 2 e 1
+        val itens = mutableListOf<Pair<Int, String>>()
         for (block in vt.textBlocks) {
             for (line in block.lines) {
                 val top = line.boundingBox?.top ?: 0
                 var txt = line.text.trim().uppercase().replace("O", "0").replace("Q", "0").replace("D", "0")
                 txt = txt.replace(Regex("[^0-9]"), "")
                 if (txt.isEmpty()) continue
-                if (txt.length > 2) continue
-                val n = txt.toIntOrNull() ?: continue
-                if (n in 0..36) linhas.add(Pair(top, n))
+                // Se vier "21" inteiro, ja usa direto
+                // Se vier "2" e "1" separado, vai juntar pelo top igual
+                itens.add(Pair(top, txt))
             }
         }
-        linhas.sortBy { it.first }
+        itens.sortBy { it.first }
+        val linhasJuntadas = mutableListOf<String>()
+        var topAtual = -1000
+        var txtAtual = ""
+        for ((top, txt) in itens) {
+            // Mesmo numero (mesma linha) se o top for quase igual, ate 30px depois do zoom
+            if (top - topAtual < 30 && txtAtual.isNotEmpty()) {
+                txtAtual += txt
+            } else {
+                if (txtAtual.isNotEmpty()) linhasJuntadas.add(txtAtual)
+                txtAtual = txt; topAtual = top
+            }
+        }
+        if (txtAtual.isNotEmpty()) linhasJuntadas.add(txtAtual)
         val out = mutableListOf<Int>()
-        var ultimoTop = -1000
-        for ((top, n) in linhas) {
-            if (top - ultimoTop < 10 && out.isNotEmpty() && out.last() == n) continue
-            out.add(n); ultimoTop = top
+        for (txt in linhasJuntadas) {
+            if (txt.length > 2) continue
+            val n = txt.toIntOrNull() ?: continue
+            if (n in 0..36) out.add(n)
         }
         return out
     }
