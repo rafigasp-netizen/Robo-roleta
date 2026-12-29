@@ -25,8 +25,9 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 class OverlayService : Service() {
     lateinit var wm: WindowManager
     lateinit var view: LinearLayout
-    lateinit var txtUlt: TextView
+    lateinit var layoutUlt: LinearLayout
     lateinit var txtStats: TextView
+    lateinit var gridNumeros: GridLayout
     lateinit var btnLeitura: Button
     var leituraAtiva = false
     var historico = mutableListOf<Int>()
@@ -55,6 +56,13 @@ class OverlayService : Service() {
             n == 0 -> Color.parseColor("#00E676")
             n in vermelhos -> Color.parseColor("#FF1744")
             else -> Color.parseColor("#FFFFFF")
+        }
+    }
+    fun corFundoNumero(n: Int): Int {
+        return when {
+            n == 0 -> Color.parseColor("#2E7D32")
+            n in vermelhos -> Color.parseColor("#D32F2F")
+            else -> Color.parseColor("#212121")
         }
     }
     fun numerosColoridos(prefixo: String, lista: List<Int>): SpannableStringBuilder {
@@ -100,8 +108,8 @@ class OverlayService : Service() {
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
                 btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
-                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = ""; leuConfirmado = ""; txtUlt.text = "LENDO..." }
-                else txtUlt.text = "PAUSADO"
+                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = ""; leuConfirmado = ""; layoutUlt.removeAllViews() }
+                else { }
             }
             val btnLimpar = botaoGrande("LIMPA")
             btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = ""; leuConfirmado = ""; atualizar() }
@@ -109,9 +117,18 @@ class OverlayService : Service() {
             btnSair.setOnClickListener { stopSelf() }
             linhaBtn.addView(btnLeitura); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnSair)
             view.addView(linhaBtn)
-            txtUlt = TextView(this).apply { text = "HIS: ---"; setTextColor(Color.WHITE); textSize = 14f }
+            // ULT = HIST - linha de cima igual teu print
+            val linhaUlt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val lblUlt = TextView(this).apply { text = "ULT: "; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD) }
+            linhaUlt.addView(lblUlt)
+            layoutUlt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            linhaUlt.addView(layoutUlt)
+            view.addView(linhaUlt)
             txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0% | ENT: ---"; setTextColor(Color.WHITE); textSize = 12f }
-            view.addView(txtUlt); view.addView(txtStats)
+            // A grade vem antes do GREEN pra ficar igual teu modelo - ULT em cima, grade no meio
+            gridNumeros = GridLayout(this).apply { columnCount = 10; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
+            view.addView(gridNumeros)
+            view.addView(txtStats)
             val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
             wm.addView(view, params)
         } catch (e: Exception) { e.printStackTrace() }
@@ -128,7 +145,7 @@ class OverlayService : Service() {
             handler.postDelayed(object : Runnable {
                 override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 2000) }
             }, 2000)
-        } catch (e: Exception) { try { txtUlt.text = "ERRO: " + e.message } catch (_: Exception) {} }
+        } catch (e: Exception) { }
     }
     fun lerTela() {
         if (processando) return
@@ -242,12 +259,45 @@ class OverlayService : Service() {
     }
     fun atualizar() {
         try {
+            // ULT = HIST - 15 ultimos, quadradinho com fundo igual teu print
+            layoutUlt.removeAllViews()
             val ultimos = historico.takeLast(15).reversed()
+            for (n in ultimos) {
+                val caixa = TextView(this).apply {
+                    text = "$n"; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                    setBackgroundColor(corFundoNumero(n))
+                    setPadding(8, 4, 8, 4)
+                    val p = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    p.setMargins(2, 0, 2, 0); layoutParams = p
+                }
+                layoutUlt.addView(caixa)
+            }
             val total = green + red
             val acerto = if (total > 0) green * 100 / total else 0
-            txtUlt.text = numerosColoridos("HIS: ", ultimos)
             val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
             txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt"
+            // Grade - bolinha + ✓/✗ no cantinho em cima
+            gridNumeros.removeAllViews()
+            val paraMostrar = historico.takeLast(40)
+            for ((index, n) in paraMostrar.withIndex()) {
+                val acertou = if (marcaAnterior.size == 10 && grupoAnterior.size == 10) marcaAnterior[index % 10] else true
+                val quadro = FrameLayout(this).apply {
+                    layoutParams = GridLayout.LayoutParams().apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(2, 4, 2, 4) }
+                }
+                val bola = TextView(this).apply {
+                    text = "$n"; setTextColor(Color.WHITE); textSize = 15f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                    setBackgroundColor(corFundoNumero(n))
+                    layoutParams = FrameLayout.LayoutParams(110, 110, Gravity.CENTER)
+                }
+                val marca = TextView(this).apply {
+                    text = if (acertou) "✓" else "✗"
+                    setTextColor(if (acertou) Color.parseColor("#00E676") else Color.parseColor("#FF1744"))
+                    textSize = 14f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                    layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+                }
+                quadro.addView(bola); quadro.addView(marca)
+                gridNumeros.addView(quadro)
+            }
         } catch (e: Exception) {}
     }
     override fun onDestroy() {
