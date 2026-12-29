@@ -112,16 +112,17 @@ class OverlayService : Service() {
     fun criarQuadroAmarelo() {
         try {
             val metrics = resources.displayMetrics
-            val y0 = (metrics.heightPixels * 0.325).toInt()
-            val hCrop = (metrics.heightPixels * 0.045).toInt()
-            val wCrop = (metrics.widthPixels * 0.13).toInt()
+            val x0 = (metrics.widthPixels * 0.03).toInt()
+            val y0 = (metrics.heightPixels * 0.33).toInt()
+            val wCrop = (metrics.widthPixels * 0.10).toInt()
+            val hCrop = (metrics.heightPixels * 0.075).toInt()
             debugView = View(this).apply {
                 val d = GradientDrawable()
                 d.setColor(Color.TRANSPARENT)
                 d.setStroke(6, Color.YELLOW)
                 background = d
             }
-            val params = WindowManager.LayoutParams(wCrop, hCrop, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = y0 }
+            val params = WindowManager.LayoutParams(wCrop, hCrop, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = x0; y = y0 }
             wm.addView(debugView, params)
         } catch (e: Exception) { e.printStackTrace() }
     }
@@ -183,12 +184,8 @@ class OverlayService : Service() {
     }
     fun lerTela() {
         if (processando) return
-        // ESCONDE O AMARELO ANTES DO PRINT, senao ele tampa o numero
         try { if (::debugView.isInitialized) debugView.visibility = View.INVISIBLE } catch (_: Exception) {}
-        // Espera 80ms pro amarelo sumir da tela antes de tirar o print
-        handler.postDelayed({
-            lerTelaDepoisDeEsconder()
-        }, 80)
+        handler.postDelayed({ lerTelaDepoisDeEsconder() }, 80)
     }
     fun lerTelaDepoisDeEsconder() {
         val img = reader?.acquireLatestImage() ?: run {
@@ -205,27 +202,36 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val y0 = (bmpFull.height * 0.325).toInt()
-            val hCrop = (bmpFull.height * 0.045).toInt()
-            val wCrop = (bmpFull.width * 0.13).toInt()
-            val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
+            val x0 = (bmpFull.width * 0.03).toInt()
+            val y0 = (bmpFull.height * 0.33).toInt()
+            val wCrop = (bmpFull.width * 0.10).toInt()
+            val hCrop = (bmpFull.height * 0.075).toInt()
+            val bmpHist = Bitmap.createBitmap(bmpFull, x0, y0, wCrop, hCrop)
             val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
                 .addOnSuccessListener { vt ->
                     try { if (::debugView.isInitialized) debugView.visibility = View.VISIBLE } catch (_: Exception) {}
                     val txtBruto = vt.text.trim()
-                    val novo = extrairUnicoNumero(vt)
-                    if (novo == null) {
+                    val lista = extrairDoisNumeros(vt)
+                    if (lista.isEmpty()) {
                         ultimoDebug = "OCR bruto: [$txtBruto] -> VAZIO"
                         try { txtDebug.text = "DEBUG: $ultimoDebug" } catch (_: Exception) {}
                         processando = false; return@addOnSuccessListener
                     }
-                    ultimoDebug = "OCR bruto: [$txtBruto] -> $novo"
+                    val novo = lista[0]
+                    ultimoDebug = "OCR bruto: [$txtBruto] -> $lista"
                     try { txtDebug.text = "DEBUG: $ultimoDebug" } catch (_: Exception) {}
                     if (historico.isNotEmpty() && historico.last() == novo) {
                         leuAnterior = novo; contadorConfirmacao = 0
                         processando = false; return@addOnSuccessListener
+                    }
+                    if (historico.isEmpty() && lista.size >= 2) {
+                        historico.add(lista[1])
+                        historico.add(lista[0])
+                        processarAba3(lista[1])
+                        processarAba3(lista[0])
+                        atualizar(); processando = false; return@addOnSuccessListener
                     }
                     if (novo != leuAnterior) {
                         leuAnterior = novo; contadorConfirmacao = 1
@@ -249,37 +255,44 @@ class OverlayService : Service() {
             try { img.close() } catch (_: Exception) {}
         }
     }
-    fun extrairUnicoNumero(vt: Text): Int? {
-        val itens = mutableListOf<Pair<Int, String>>()
+    fun extrairDoisNumeros(vt: Text): List<Int> {
+        val linhas = mutableListOf<Pair<Int, String>>()
         for (block in vt.textBlocks) {
             for (line in block.lines) {
                 val box = line.boundingBox
                 if (box == null) {
                 } else {
-                    val top = box.top
                     var txt = line.text.trim().uppercase().replace("O", "0").replace("Q", "0").replace("D", "0")
                     txt = txt.replace(Regex("[^0-9]"), "")
                     if (txt.isNotEmpty()) {
-                        itens.add(Pair(top, txt))
+                        linhas.add(Pair(box.top, txt))
                     }
                 }
             }
         }
-        if (itens.isEmpty()) return null
-        itens.sortBy { it.first }
-        val topMin = itens[0].first
+        if (linhas.isEmpty()) return emptyList()
+        linhas.sortBy { it.first }
+        val resultado = mutableListOf<Int>()
+        var topAtual = -1000
         var junto = ""
-        for (item in itens) {
-            if (item.first - topMin < 30) {
+        for (item in linhas) {
+            if (item.first - topAtual > 30) {
+                if (junto.isNotEmpty()) {
+                    val n = junto.toIntOrNull()
+                    if (n != null && n in 0..36 && junto.length <= 2) resultado.add(n)
+                    if (resultado.size >= 2) break
+                }
+                junto = item.second
+                topAtual = item.first
+            } else {
                 junto += item.second
             }
         }
-        if (junto.isEmpty()) return null
-        if (junto.length > 2) return null
-        val n = junto.toIntOrNull()
-        if (n == null) return null
-        if (n < 0 || n > 36) return null
-        return n
+        if (junto.isNotEmpty() && resultado.size < 2) {
+            val n = junto.toIntOrNull()
+            if (n != null && n in 0..36 && junto.length <= 2) resultado.add(n)
+        }
+        return resultado
     }
     fun processarAba3(novo: Int) {
         if (aguardandoErro && entradaColunas != null) {
