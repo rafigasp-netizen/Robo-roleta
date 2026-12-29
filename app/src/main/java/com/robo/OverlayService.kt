@@ -126,8 +126,8 @@ class OverlayService : Service() {
     fun criarQuadroAmarelo() {
         try {
             val metrics = resources.displayMetrics
-            val y0 = (metrics.heightPixels * 0.29).toInt()
-            val hCrop = (metrics.heightPixels * 0.032).toInt()
+            val y0 = (metrics.heightPixels * 0.325).toInt()
+            val hCrop = (metrics.heightPixels * 0.035).toInt()
             val wCrop = (metrics.widthPixels * 0.13).toInt()
             debugView = View(this).apply {
                 val d = GradientDrawable()
@@ -208,8 +208,8 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val y0 = (bmpFull.height * 0.29).toInt()
-            val hCrop = (bmpFull.height * 0.032).toInt()
+            val y0 = (bmpFull.height * 0.325).toInt()
+            val hCrop = (bmpFull.height * 0.035).toInt()
             val wCrop = (bmpFull.width * 0.13).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
             val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
