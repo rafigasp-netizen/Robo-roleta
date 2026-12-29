@@ -112,10 +112,10 @@ class OverlayService : Service() {
     fun criarQuadroAmarelo() {
         try {
             val metrics = resources.displayMetrics
-            val x0 = (metrics.widthPixels * 0.03).toInt()
-            val y0 = (metrics.heightPixels * 0.33).toInt()
-            val wCrop = (metrics.widthPixels * 0.10).toInt()
-            val hCrop = (metrics.heightPixels * 0.075).toInt()
+            val x0 = (metrics.widthPixels * 0.06).toInt()
+            val y0 = (metrics.heightPixels * 0.335).toInt()
+            val wCrop = (metrics.widthPixels * 0.075).toInt()
+            val hCrop = (metrics.heightPixels * 0.06).toInt()
             debugView = View(this).apply {
                 val d = GradientDrawable()
                 d.setColor(Color.TRANSPARENT)
@@ -202,10 +202,10 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val x0 = (bmpFull.width * 0.03).toInt()
-            val y0 = (bmpFull.height * 0.33).toInt()
-            val wCrop = (bmpFull.width * 0.10).toInt()
-            val hCrop = (bmpFull.height * 0.075).toInt()
+            val x0 = (bmpFull.width * 0.06).toInt()
+            val y0 = (bmpFull.height * 0.335).toInt()
+            val wCrop = (bmpFull.width * 0.075).toInt()
+            val hCrop = (bmpFull.height * 0.06).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, x0, y0, wCrop, hCrop)
             val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
