@@ -280,7 +280,9 @@ class OverlayService : Service() {
             val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
             txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt"
             gridNumeros.removeAllViews()
-            val paraMostrar = historico.takeLast(40)
+            // GRADE NA MESMA ORDEM DO HIST: mais novo primeiro
+            // Ex: HIST 17,14,4... -> grade 1a fileira 17,14,4... 2a fileira 7,19...
+            val paraMostrar = historico.takeLast(40).reversed()
             for ((index, n) in paraMostrar.withIndex()) {
                 val acertou = if (marcaAnterior.size == 10 && grupoAnterior.size == 10) marcaAnterior[index % 10] else true
                 val quadro = FrameLayout(this).apply {
@@ -291,14 +293,18 @@ class OverlayService : Service() {
                     background = bolaFundo(n)
                     layoutParams = FrameLayout.LayoutParams(78, 78, Gravity.CENTER)
                 }
-                val marca = TextView(this).apply {
-                    text = if (acertou) "✓" else "✗"
-                    setTextColor(if (acertou) Color.parseColor("#00E676") else Color.parseColor("#FF1744"))
-                    textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-                    setShadowLayer(4f, 0f, 0f, Color.BLACK)
-                    layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+                quadro.addView(bola)
+                // PRIMEIRA FILEIRA DE 10 SEM MARCA, SO DA SEGUNDA EM DIANTE
+                if (index >= 10) {
+                    val marca = TextView(this).apply {
+                        text = if (acertou) "✓" else "✗"
+                        setTextColor(if (acertou) Color.parseColor("#00E676") else Color.parseColor("#FF1744"))
+                        textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                        setShadowLayer(4f, 0f, 0f, Color.BLACK)
+                        layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+                    }
+                    quadro.addView(marca)
                 }
-                quadro.addView(bola); quadro.addView(marca)
                 gridNumeros.addView(quadro)
             }
         } catch (e: Exception) {}
