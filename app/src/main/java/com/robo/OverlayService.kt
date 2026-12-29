@@ -4,6 +4,7 @@ import android.app.*
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.*
+import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
@@ -62,8 +63,14 @@ class OverlayService : Service() {
         return when {
             n == 0 -> Color.parseColor("#2E7D32")
             n in vermelhos -> Color.parseColor("#D32F2F")
-            else -> Color.parseColor("#212121")
+            else -> Color.parseColor("#2A2A2A")
         }
+    }
+    fun bolaFundo(n: Int): GradientDrawable {
+        val d = GradientDrawable()
+        d.shape = GradientDrawable.OVAL
+        d.setColor(corFundoNumero(n))
+        return d
     }
     fun numerosColoridos(prefixo: String, lista: List<Int>): SpannableStringBuilder {
         val sb = SpannableStringBuilder(prefixo)
@@ -109,7 +116,6 @@ class OverlayService : Service() {
                 leituraAtiva = !leituraAtiva
                 btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
                 if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = ""; leuConfirmado = ""; layoutUlt.removeAllViews() }
-                else { }
             }
             val btnLimpar = botaoGrande("LIMPA")
             btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = ""; leuConfirmado = ""; atualizar() }
@@ -117,15 +123,13 @@ class OverlayService : Service() {
             btnSair.setOnClickListener { stopSelf() }
             linhaBtn.addView(btnLeitura); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnSair)
             view.addView(linhaBtn)
-            // ULT = HIST - linha de cima igual teu print
             val linhaUlt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            val lblUlt = TextView(this).apply { text = "ULT: "; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD) }
+            val lblUlt = TextView(this).apply { text = "HIST: "; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD) }
             linhaUlt.addView(lblUlt)
             layoutUlt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             linhaUlt.addView(layoutUlt)
             view.addView(linhaUlt)
             txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0% | ENT: ---"; setTextColor(Color.WHITE); textSize = 12f }
-            // A grade vem antes do GREEN pra ficar igual teu modelo - ULT em cima, grade no meio
             gridNumeros = GridLayout(this).apply { columnCount = 10; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
             view.addView(gridNumeros)
             view.addView(txtStats)
@@ -259,7 +263,6 @@ class OverlayService : Service() {
     }
     fun atualizar() {
         try {
-            // ULT = HIST - 15 ultimos, quadradinho com fundo igual teu print
             layoutUlt.removeAllViews()
             val ultimos = historico.takeLast(15).reversed()
             for (n in ultimos) {
@@ -276,23 +279,23 @@ class OverlayService : Service() {
             val acerto = if (total > 0) green * 100 / total else 0
             val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
             txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt"
-            // Grade - bolinha + ✓/✗ no cantinho em cima
             gridNumeros.removeAllViews()
             val paraMostrar = historico.takeLast(40)
             for ((index, n) in paraMostrar.withIndex()) {
                 val acertou = if (marcaAnterior.size == 10 && grupoAnterior.size == 10) marcaAnterior[index % 10] else true
                 val quadro = FrameLayout(this).apply {
-                    layoutParams = GridLayout.LayoutParams().apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(2, 4, 2, 4) }
+                    layoutParams = GridLayout.LayoutParams().apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(1, 4, 1, 4) }
                 }
                 val bola = TextView(this).apply {
-                    text = "$n"; setTextColor(Color.WHITE); textSize = 15f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-                    setBackgroundColor(corFundoNumero(n))
-                    layoutParams = FrameLayout.LayoutParams(110, 110, Gravity.CENTER)
+                    text = "$n"; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                    background = bolaFundo(n)
+                    layoutParams = FrameLayout.LayoutParams(78, 78, Gravity.CENTER)
                 }
                 val marca = TextView(this).apply {
                     text = if (acertou) "✓" else "✗"
                     setTextColor(if (acertou) Color.parseColor("#00E676") else Color.parseColor("#FF1744"))
-                    textSize = 14f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                    textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                    setShadowLayer(4f, 0f, 0f, Color.BLACK)
                     layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
                 }
                 quadro.addView(bola); quadro.addView(marca)
