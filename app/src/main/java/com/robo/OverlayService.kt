@@ -81,7 +81,6 @@ class OverlayService : Service() {
         }
         return sb
     }
-    // COLUNA DA ROLETA: 1,4,7,10... = col 1 | 2,5,8,11... = col 2 | 3,6,9,12... = col 3
     fun colunaPadrao(n: Int): Int {
         if (n == 0) return 0
         return ((n - 1) % 3) + 1
@@ -281,14 +280,13 @@ class OverlayService : Service() {
             val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
             txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt"
             gridNumeros.removeAllViews()
-            // 1 - TRAVA A FILEIRA: divide o historico em blocos de 10 na ordem que chegou
-            // Bloco 0 = primeiros 10, Bloco 1 = proximos 10, etc. Nunca empurra a fileira de cima
-            // Mostra na mesma ordem do HIST: mais novo primeiro dentro de cada bloco
-            // Ex: historico antigo->novo: [9,23,12,20,7,11,17,21,4,32, 23,29,2]
-            // Fileira 1 travada: 9,23,12,20,7,11,17,21,4,32
-            // Fileira 2 nova: 23,29,2
+            // TRAVADO EMBAIXO, NOVO EM CIMA
+            // Blocos de 10 na ordem que chegou: bloco 0 = primeiros 10 (travado), bloco 1 = proximos 10 (novo)
+            // Mostra invertido: bloco novo em cima, bloco travado embaixo
             val blocos = historico.chunked(10)
-            for ((blocoIndex, bloco) in blocos.withIndex()) {
+            val blocosParaMostrar = blocos.reversed()
+            for ((posExibicao, bloco) in blocosParaMostrar.withIndex()) {
+                val indiceOriginal = blocos.size - 1 - posExibicao
                 for ((posNaFileira, n) in bloco.withIndex()) {
                     val quadro = FrameLayout(this).apply {
                         layoutParams = GridLayout.LayoutParams().apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(1, 4, 1, 4) }
@@ -299,13 +297,11 @@ class OverlayService : Service() {
                         layoutParams = FrameLayout.LayoutParams(78, 78, Gravity.CENTER)
                     }
                     quadro.addView(bola)
-                    // 1a fileira SEM marca
-                    if (blocoIndex > 0) {
-                        // 2 - COMPARA COLUNA COM O NUMERO DE CIMA (mesma posicao)
-                        // Coluna diferente = ✓ | Coluna igual = ✗
-                        // Ex: 23 (col 2) em cima do 9 (col 3) = ✓ | 29 (col 2) em cima do 23 (col 2) = ✗
-                        val numeroDeCima = blocos[blocoIndex - 1].getOrNull(posNaFileira)
-                        val acertou = if (numeroDeCima == null) true else colunaPadrao(n) != colunaPadrao(numeroDeCima)
+                    // Fileira travada (a mais antiga, que agora esta embaixo) SEM marca
+                    // Fileira nova (em cima) COM marca, comparando com a de baixo
+                    if (indiceOriginal > 0) {
+                        val numeroDeBaixo = blocos[indiceOriginal - 1].getOrNull(posNaFileira)
+                        val acertou = if (numeroDeBaixo == null) true else colunaPadrao(n) != colunaPadrao(numeroDeBaixo)
                         val marca = TextView(this).apply {
                             text = if (acertou) "✓" else "✗"
                             setTextColor(if (acertou) Color.parseColor("#00E676") else Color.parseColor("#FF1744"))
