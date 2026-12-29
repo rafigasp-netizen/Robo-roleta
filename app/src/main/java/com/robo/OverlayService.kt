@@ -158,8 +158,8 @@ class OverlayService : Service() {
             }, handler)
             vdisplay = projection?.createVirtualDisplay("robo", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
             handler.postDelayed(object : Runnable {
-                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 2000) }
-            }, 2000)
+                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 1500) }
+            }, 1500)
         } catch (e: Exception) { }
     }
     fun lerTela() {
@@ -175,11 +175,11 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            // CORTE CERTO: coluna toda do HIST na esquerda, sem pegar a roleta
-            // HIST vai de cima (27% da tela) ate embaixo (87%), largura so 8% na esquerda
-            val y0 = (bmpFull.height * 0.27).toInt()
-            val hCrop = (bmpFull.height * 0.60).toInt()
-            val wCrop = (bmpFull.width * 0.08).toInt()
+            // CORTE QUE FUNCIONAVA: so a pontinha de cima do HIST, na esquerda, sem pegar a roleta
+            // Pega so os 2-3 primeiros numeros do HIST, que e o mais novo
+            val y0 = (bmpFull.height * 0.28).toInt()
+            val hCrop = (bmpFull.height * 0.08).toInt()
+            val wCrop = (bmpFull.width * 0.09).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
             val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
@@ -189,10 +189,12 @@ class OverlayService : Service() {
                     val chave = lista.joinToString(",")
                     ultimoOcr = chave
                     if (lista.isEmpty()) { processando = false; return@addOnSuccessListener }
+                    // So aceita com 2 leituras iguais, pra nao demorar e nao perder a rodada
                     if (chave != leuAnterior) { leuAnterior = chave; contadorConfirmacao = 1; atualizar(); processando = false; return@addOnSuccessListener }
                     contadorConfirmacao++
-                    if (contadorConfirmacao < 3) { atualizar(); processando = false; return@addOnSuccessListener }
+                    if (contadorConfirmacao < 2) { atualizar(); processando = false; return@addOnSuccessListener }
                     if (chave == leuConfirmado) { atualizar(); processando = false; return@addOnSuccessListener }
+                    // Trava do deslocamento: o 2o numero tem que ser o anterior
                     if (ultimaListaValida.isNotEmpty() && lista.size >= 2) {
                         if (lista[1] != ultimaListaValida[0]) {
                             contadorConfirmacao = 0
