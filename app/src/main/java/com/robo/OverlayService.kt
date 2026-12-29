@@ -27,6 +27,7 @@ class OverlayService : Service() {
     lateinit var wm: WindowManager
     lateinit var view: LinearLayout
     lateinit var layoutUlt: LinearLayout
+    lateinit var scrollHist: HorizontalScrollView
     lateinit var txtStats: TextView
     lateinit var gridNumeros: GridLayout
     lateinit var btnLeitura: Button
@@ -135,7 +136,12 @@ class OverlayService : Service() {
             val lblUlt = TextView(this).apply { text = "HIST: "; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD) }
             linhaUlt.addView(lblUlt)
             layoutUlt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            linhaUlt.addView(layoutUlt)
+            scrollHist = HorizontalScrollView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                isHorizontalScrollBarEnabled = false
+                addView(layoutUlt)
+            }
+            linhaUlt.addView(scrollHist)
             view.addView(linhaUlt)
             txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0% | ENT: ---"; setTextColor(Color.WHITE); textSize = 12f }
             gridNumeros = GridLayout(this).apply { columnCount = 10; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
@@ -184,7 +190,8 @@ class OverlayService : Service() {
                     val lista = extrairDoisNumeros(vt)
                     if (lista.isEmpty()) { processando = false; return@addOnSuccessListener }
                     val novo = lista[0]
-                    if (historico.isNotEmpty() && historico.last() == novo) {
+                    val ehRepeticaoReal = historico.isNotEmpty() && historico.last() == novo && lista.size >= 2 && lista[0] == lista[1]
+                    if (historico.isNotEmpty() && historico.last() == novo && !ehRepeticaoReal) {
                         leuAnterior = novo; contadorConfirmacao = 0
                         processando = false; return@addOnSuccessListener
                     }
@@ -200,7 +207,10 @@ class OverlayService : Service() {
                         processando = false; return@addOnSuccessListener
                     }
                     contadorConfirmacao++
-                    if (contadorConfirmacao < 2) { processando = false; return@addOnSuccessListener }
+                    if (contadorConfirmacao < 2 && !ehRepeticaoReal) { processando = false; return@addOnSuccessListener }
+                    if (ehRepeticaoReal) {
+                        if (contadorConfirmacao < 2) { processando = false; return@addOnSuccessListener }
+                    }
                     historico.add(novo)
                     processarAba3(novo)
                     leuAnterior = -1; contadorConfirmacao = 0
@@ -310,6 +320,7 @@ class OverlayService : Service() {
                 }
                 layoutUlt.addView(caixa)
             }
+            try { scrollHist.post { scrollHist.fullScroll(View.FOCUS_RIGHT) } } catch (_: Exception) {}
             val total = green + red
             val acerto = if (total > 0) green * 100 / total else 0
             val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
