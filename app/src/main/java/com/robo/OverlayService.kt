@@ -44,3 +44,313 @@ class OverlayService : Service() {
     var precisa2Erros = true
     var piscando = false
     var projection: MediaProjection? = null
+    var reader: ImageReader? = null
+    var vdisplay: VirtualDisplay? = null
+    var processando = false
+    var leuAnterior = -1
+    var contadorConfirmacao = 0
+    val handler = Handler(Looper.getMainLooper())
+    val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
+    fun corNumero(n: Int): Int {
+        return when {
+            n == 0 -> Color.parseColor("#00E676")
+            n in vermelhos -> Color.parseColor("#FF1744")
+            else -> Color.parseColor("#FFFFFF")
+        }
+    }
+    fun corFundoNumero(n: Int): Int {
+        return when {
+            n == 0 -> Color.parseColor("#2E7D32")
+            n in vermelhos -> Color.parseColor("#D32F2F")
+            else -> Color.parseColor("#2A2A2A")
+        }
+    }
+    fun bolaFundo(n: Int): GradientDrawable {
+        val d = GradientDrawable()
+        d.shape = GradientDrawable.OVAL
+        d.setColor(corFundoNumero(n))
+        return d
+    }
+    fun numerosColoridos(prefixo: String, lista: List<Int>): SpannableStringBuilder {
+        val sb = SpannableStringBuilder(prefixo)
+        for (n in lista) {
+            val ini = sb.length
+            sb.append("$n ")
+            sb.setSpan(ForegroundColorSpan(corNumero(n)), ini, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return sb
+    }
+    fun colunaPadrao(n: Int): Int {
+        if (n == 0) return 0
+        return ((n - 1) % 3) + 1
+    }
+    fun botaoGrande(txt: String): Button {
+        return Button(this).apply { text = txt; textSize = 11f; setPadding(2, 2, 2, 2); layoutParams = LinearLayout.LayoutParams(0, 90, 1f) }
+    }
+    fun melhorarContraste(bmp: Bitmap): Bitmap {
+        val out = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint()
+        val cm = ColorMatrix()
+        cm.setSaturation(0f)
+        val contraste = ColorMatrix()
+        val arr = floatArrayOf(2.2f,0f,0f,0f,-60f, 0f,2.2f,0f,0f,-60f, 0f,0f,2.2f,0f,-60f, 0f,0f,0f,1f,0f)
+        contraste.set(arr)
+        cm.postConcat(contraste)
+        paint.colorFilter = ColorMatrixColorFilter(cm)
+        canvas.drawBitmap(bmp, 0f, 0f, paint)
+        return out
+    }
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        try {
+            val ch = NotificationChannel("robo", "Robo", NotificationManager.IMPORTANCE_LOW)
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
+            val notif = NotificationCompat.Builder(this, "robo").setContentTitle("Robô ativo").setContentText("Lendo a tela").setSmallIcon(android.R.drawable.ic_menu_info_details).build()
+            if (Build.VERSION.SDK_INT >= 29) startForeground(1, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) else startForeground(1, notif)
+            val code = intent?.getIntExtra("code", -1) ?: -1
+            val data = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra("data", Intent::class.java) else intent?.getParcelableExtra("data")
+            if (data != null) {
+                val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                projection = mpm.getMediaProjection(code, data)
+                criarOverlay()
+                iniciarCaptura()
+            }
+        } catch (e: Exception) { e.printStackTrace() }
+        return START_NOT_STICKY
+    }
+    fun criarOverlay() {
+        try {
+            wm = getSystemService(WINDOW_SERVICE) as WindowManager
+            view = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#F20B0B1A")); setPadding(10, 6, 10, 6) }
+            val linhaBtn = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            btnLeitura = botaoGrande("▶ LER")
+            btnLeitura.setOnClickListener {
+                leituraAtiva = !leituraAtiva
+                btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
+                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = -1; contadorConfirmacao = 0; layoutUlt.removeAllViews() }
+            }
+            val btnDesfazer = botaoGrande("DESFAZER")
+            btnDesfazer.setOnClickListener {
+                if (historico.isNotEmpty()) {
+                    historico.removeAt(historico.size - 1)
+                    if (grupoAtual.isNotEmpty()) grupoAtual.removeAt(grupoAtual.size - 1)
+                    leuAnterior = -1; contadorConfirmacao = 0
+                    atualizar()
+                }
+            }
+            val btnLimpar = botaoGrande("LIMPA")
+            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = -1; contadorConfirmacao = 0; atualizar() }
+            val btnSair = botaoGrande("SAIR")
+            btnSair.setOnClickListener { stopSelf() }
+            linhaBtn.addView(btnLeitura); linhaBtn.addView(btnDesfazer); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnSair)
+            view.addView(linhaBtn)
+            val linhaUlt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val lblUlt = TextView(this).apply { text = "HIST: "; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD) }
+            linhaUlt.addView(lblUlt)
+            layoutUlt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            linhaUlt.addView(layoutUlt)
+            view.addView(linhaUlt)
+            txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0% | ENT: ---"; setTextColor(Color.WHITE); textSize = 12f }
+            gridNumeros = GridLayout(this).apply { columnCount = 10; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
+            view.addView(gridNumeros)
+            view.addView(txtStats)
+            val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
+            wm.addView(view, params)
+        } catch (e: Exception) { e.printStackTrace() }
+    }
+    fun iniciarCaptura() {
+        try {
+            val metrics = resources.displayMetrics
+            val w = metrics.widthPixels; val h = metrics.heightPixels
+            reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+            projection?.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() { try { stopSelf() } catch (_: Exception) {} }
+            }, handler)
+            vdisplay = projection?.createVirtualDisplay("robo", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
+            handler.postDelayed(object : Runnable {
+                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 800) }
+            }, 800)
+        } catch (e: Exception) { }
+    }
+    fun lerTela() {
+        if (processando) return
+        val img = reader?.acquireLatestImage() ?: return
+        processando = true
+        try {
+            val planes = img.planes
+            val buffer = planes[0].buffer
+            val pixelStride = planes[0].pixelStride
+            val rowStride = planes[0].rowStride
+            val rowPadding = rowStride - pixelStride * img.width
+            val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
+            bmpFull.copyPixelsFromBuffer(buffer)
+            img.close()
+            val y0 = (bmpFull.height * 0.29).toInt()
+            val hCrop = (bmpFull.height * 0.032).toInt()
+            val wCrop = (bmpFull.width * 0.13).toInt()
+            val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
+            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
+            val bmpFinal = melhorarContraste(bmpZoom)
+            val input = InputImage.fromBitmap(bmpFinal, 0)
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
+                .addOnSuccessListener { vt ->
+                    val novo = extrairUnicoNumero(vt)
+                    if (novo == null) { processando = false; return@addOnSuccessListener }
+                    if (historico.isNotEmpty() && historico.last() == novo) {
+                        leuAnterior = novo; contadorConfirmacao = 0
+                        processando = false; return@addOnSuccessListener
+                    }
+                    if (novo != leuAnterior) {
+                        leuAnterior = novo; contadorConfirmacao = 1
+                        processando = false; return@addOnSuccessListener
+                    }
+                    contadorConfirmacao++
+                    if (contadorConfirmacao < 2) { processando = false; return@addOnSuccessListener }
+                    historico.add(novo)
+                    processarAba3(novo)
+                    leuAnterior = -1; contadorConfirmacao = 0
+                    atualizar(); processando = false
+                }.addOnFailureListener { processando = false }
+        } catch (e: Exception) { processando = false; try { img.close() } catch (_: Exception) {} }
+    }
+    fun extrairUnicoNumero(vt: Text): Int? {
+        val itens = mutableListOf<Pair<Int, String>>()
+        for (block in vt.textBlocks) {
+            for (line in block.lines) {
+                val box = line.boundingBox
+                if (box == null) {
+                    // sem caixa, pula essa linha
+                } else {
+                    val top = box.top
+                    var txt = line.text.trim().uppercase().replace("O", "0").replace("Q", "0").replace("D", "0")
+                    txt = txt.replace(Regex("[^0-9]"), "")
+                    if (txt.isNotEmpty()) {
+                        itens.add(Pair(top, txt))
+                    }
+                }
+            }
+        }
+        if (itens.isEmpty()) return null
+        itens.sortBy { it.first }
+        val topMin = itens[0].first
+        var junto = ""
+        for (item in itens) {
+            if (item.first - topMin < 30) {
+                junto += item.second
+            }
+        }
+        if (junto.isEmpty()) return null
+        if (junto.length > 2) return null
+        val n = junto.toIntOrNull()
+        if (n == null) return null
+        if (n < 0 || n > 36) return null
+        return n
+    }
+    fun processarAba3(novo: Int) {
+        if (aguardandoErro && entradaColunas != null) {
+            val acertou = novo == 0 || colunaPadrao(novo) in entradaColunas!!
+            if (acertou) { green++; g1++; redSeq = 0; precisa2Erros = true } else { red++; redSeq++; if (redSeq > redMax) redMax = redSeq; precisa2Erros = false }
+            aguardandoErro = false; entradaColunas = null; entradaNumero = -1
+        }
+        grupoAtual.add(novo)
+        if (grupoAtual.size >= 10) {
+            if (grupoAnterior.size == 10) marcaAnterior = grupoAtual.mapIndexed { i, v -> v == grupoAnterior[i] }.toMutableList() else marcaAnterior = MutableList(10) { true }
+            grupoAnterior = grupoAtual.toMutableList()
+            grupoAtual.clear()
+            return
+        }
+        val errosAtual = if (grupoAnterior.size == 10) grupoAtual.mapIndexed { i, v -> v != grupoAnterior[i] }.count { it } else 0
+        val podePiscar = if (precisa2Erros) errosAtual >= 2 else true
+        if (podePiscar && grupoAnterior.size == 10 && marcaAnterior.size == 10 && !aguardandoErro) {
+            val proxPos = grupoAtual.size
+            for (p in proxPos until 10) {
+                if (!marcaAnterior[p]) {
+                    entradaNumero = grupoAnterior[p]
+                    val colErro = colunaPadrao(entradaNumero)
+                    entradaColunas = (1..3).filter { it != colErro }
+                    posEntrada = p
+                    aguardandoErro = true
+                    tocarSirene()
+                    break
+                }
+            }
+        }
+    }
+    fun tocarSirene() {
+        try {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            val ring = RingtoneManager.getRingtone(this, uri)
+            ring?.play()
+            handler.postDelayed({ try { ring?.stop() } catch (_: Exception) {} }, 3000)
+            val vib = if (Build.VERSION.SDK_INT >= 31) (getSystemService(VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator else getSystemService(VIBRATOR_SERVICE) as Vibrator
+            if (Build.VERSION.SDK_INT >= 26) vib.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400, 200, 400), -1)) else vib.vibrate(1200)
+            piscando = true
+            for (i in 0..7) {
+                handler.postDelayed({
+                    try { view.setBackgroundColor(if (piscando) Color.parseColor("#E6FF0000") else Color.parseColor("#F20B0B1A")); piscando = !piscando } catch (_: Exception) {}
+                }, (i * 250).toLong())
+            }
+        } catch (e: Exception) {}
+    }
+    fun atualizar() {
+        try {
+            layoutUlt.removeAllViews()
+            val ultimos = historico.takeLast(15).reversed()
+            for (n in ultimos) {
+                val caixa = TextView(this).apply {
+                    text = "$n"; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                    setBackgroundColor(corFundoNumero(n))
+                    setPadding(8, 4, 8, 4)
+                    val p = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    p.setMargins(2, 0, 2, 0); layoutParams = p
+                }
+                layoutUlt.addView(caixa)
+            }
+            val total = green + red
+            val acerto = if (total > 0) green * 100 / total else 0
+            val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
+            txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt"
+            gridNumeros.removeAllViews()
+            val blocos = historico.chunked(10)
+            val blocosParaMostrar = blocos.reversed()
+            for ((posExibicao, bloco) in blocosParaMostrar.withIndex()) {
+                val indiceOriginal = blocos.size - 1 - posExibicao
+                for ((posNaFileira, n) in bloco.withIndex()) {
+                    val quadro = FrameLayout(this).apply {
+                        layoutParams = GridLayout.LayoutParams(
+                            GridLayout.spec(posExibicao, 1f),
+                            GridLayout.spec(posNaFileira, 1f)
+                        ).apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; setMargins(1, 4, 1, 4) }
+                    }
+                    val bola = TextView(this).apply {
+                        text = "$n"; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                        background = bolaFundo(n)
+                        layoutParams = FrameLayout.LayoutParams(78, 78, Gravity.CENTER)
+                    }
+                    quadro.addView(bola)
+                    if (indiceOriginal > 0) {
+                        val numeroDeBaixo = blocos[indiceOriginal - 1].getOrNull(posNaFileira)
+                        val acertou = if (numeroDeBaixo == null) true else colunaPadrao(n) != colunaPadrao(numeroDeBaixo)
+                        val marca = TextView(this).apply {
+                            text = if (acertou) "✓" else "✗"
+                            setTextColor(if (acertou) Color.parseColor("#00E676") else Color.parseColor("#FF1744"))
+                            textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                            setShadowLayer(4f, 0f, 0f, Color.BLACK)
+                            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+                        }
+                        quadro.addView(marca)
+                    }
+                    gridNumeros.addView(quadro)
+                }
+            }
+        } catch (e: Exception) {}
+    }
+    override fun onDestroy() {
+        try { if (::wm.isInitialized && ::view.isInitialized) wm.removeView(view) } catch (e: Exception) {}
+        try { vdisplay?.release() } catch (e: Exception) {}
+        try { reader?.close() } catch (e: Exception) {}
+        try { projection?.stop() } catch (e: Exception) {}
+        super.onDestroy()
+    }
+}
