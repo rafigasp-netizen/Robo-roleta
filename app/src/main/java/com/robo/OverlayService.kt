@@ -50,6 +50,8 @@ class OverlayService : Service() {
     var ultimoOcr = ""
     var leuAnterior = ""
     var leuConfirmado = ""
+    var contadorConfirmacao = 0
+    var ultimaListaValida = listOf<Int>()
     val handler = Handler(Looper.getMainLooper())
     val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
     fun corNumero(n: Int): Int {
@@ -115,13 +117,22 @@ class OverlayService : Service() {
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
                 btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
-                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = ""; leuConfirmado = ""; layoutUlt.removeAllViews() }
+                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = ""; leuConfirmado = ""; contadorConfirmacao = 0; ultimaListaValida = listOf(); layoutUlt.removeAllViews() }
+            }
+            val btnDesfazer = botaoGrande("DESFAZER")
+            btnDesfazer.setOnClickListener {
+                if (historico.isNotEmpty()) {
+                    historico.removeAt(historico.size - 1)
+                    if (grupoAtual.isNotEmpty()) grupoAtual.removeAt(grupoAtual.size - 1)
+                    leuAnterior = ""; leuConfirmado = ""; contadorConfirmacao = 0
+                    atualizar()
+                }
             }
             val btnLimpar = botaoGrande("LIMPA")
-            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = ""; leuConfirmado = ""; atualizar() }
+            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = ""; leuConfirmado = ""; contadorConfirmacao = 0; ultimaListaValida = listOf(); atualizar() }
             val btnSair = botaoGrande("SAIR")
             btnSair.setOnClickListener { stopSelf() }
-            linhaBtn.addView(btnLeitura); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnSair)
+            linhaBtn.addView(btnLeitura); linhaBtn.addView(btnDesfazer); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnSair)
             view.addView(linhaBtn)
             val linhaUlt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             val lblUlt = TextView(this).apply { text = "HIST: "; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD) }
@@ -164,9 +175,12 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val y0 = (bmpFull.height * 0.335).toInt()
-            val hCrop = (bmpFull.height * 0.06).toInt()
-            val wCrop = (bmpFull.width * 0.12).toInt()
+            // CORTE APERTADO SO NO HIST - NAO PEGA A ROLETA
+            // Antes pegava 12% de largura e 6% de altura e pegava pedaco da roleta
+            // Agora so 9% de largura e 3.5% de altura, bem colado na esquerda
+            val y0 = (bmpFull.height * 0.315).toInt()
+            val hCrop = (bmpFull.height * 0.035).toInt()
+            val wCrop = (bmpFull.width * 0.09).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
             val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
@@ -176,14 +190,29 @@ class OverlayService : Service() {
                     val chave = lista.joinToString(",")
                     ultimoOcr = chave
                     if (lista.isEmpty()) { processando = false; return@addOnSuccessListener }
-                    if (chave != leuAnterior) { leuAnterior = chave; atualizar(); processando = false; return@addOnSuccessListener }
+                    if (chave != leuAnterior) { leuAnterior = chave; contadorConfirmacao = 1; atualizar(); processando = false; return@addOnSuccessListener }
+                    contadorConfirmacao++
+                    if (contadorConfirmacao < 3) { atualizar(); processando = false; return@addOnSuccessListener }
                     if (chave == leuConfirmado) { atualizar(); processando = false; return@addOnSuccessListener }
+                    if (ultimaListaValida.isNotEmpty() && lista.size >= 2) {
+                        if (lista[1] != ultimaListaValida[0]) {
+                            contadorConfirmacao = 0
+                            leuAnterior = ""
+                            processando = false
+                            return@addOnSuccessListener
+                        }
+                    }
                     leuConfirmado = chave
+                    ultimaListaValida = lista
                     if (historico.isEmpty()) {
                         for (n in lista.reversed()) { historico.add(n); processarAba3(n) }
                     } else {
                         val novo = lista[0]
                         if (historico.last() != novo) {
+                            if (lista.size >= 2 && lista[1] != historico.last()) {
+                                processando = false
+                                return@addOnSuccessListener
+                            }
                             historico.add(novo)
                             processarAba3(novo)
                         }
@@ -280,16 +309,12 @@ class OverlayService : Service() {
             val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
             txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt"
             gridNumeros.removeAllViews()
-            // TRAVADO EMBAIXO, NOVO EM CIMA, CADA BLOCO NA SUA LINHA
-            // Usa rowSpec pra forcar: bloco novo = linha 0, bloco travado = linha 1
-            // Se nao usar rowSpec, o GridLayout mistura os blocos na mesma linha
             val blocos = historico.chunked(10)
             val blocosParaMostrar = blocos.reversed()
             for ((posExibicao, bloco) in blocosParaMostrar.withIndex()) {
                 val indiceOriginal = blocos.size - 1 - posExibicao
                 for ((posNaFileira, n) in bloco.withIndex()) {
                     val quadro = FrameLayout(this).apply {
-                        // AQUI ESTA A CORRECAO: trava linha e coluna de cada bolinha
                         layoutParams = GridLayout.LayoutParams(
                             GridLayout.spec(posExibicao, 1f),
                             GridLayout.spec(posNaFileira, 1f)
