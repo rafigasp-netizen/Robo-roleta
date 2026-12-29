@@ -175,12 +175,11 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            // CORTE APERTADO SO NO HIST - NAO PEGA A ROLETA
-            // Antes pegava 12% de largura e 6% de altura e pegava pedaco da roleta
-            // Agora so 9% de largura e 3.5% de altura, bem colado na esquerda
-            val y0 = (bmpFull.height * 0.315).toInt()
-            val hCrop = (bmpFull.height * 0.035).toInt()
-            val wCrop = (bmpFull.width * 0.09).toInt()
+            // CORTE CERTO: coluna toda do HIST na esquerda, sem pegar a roleta
+            // HIST vai de cima (27% da tela) ate embaixo (87%), largura so 8% na esquerda
+            val y0 = (bmpFull.height * 0.27).toInt()
+            val hCrop = (bmpFull.height * 0.60).toInt()
+            val wCrop = (bmpFull.width * 0.08).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, 0, y0, wCrop, hCrop)
             val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
