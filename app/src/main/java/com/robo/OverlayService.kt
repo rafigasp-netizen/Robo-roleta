@@ -31,6 +31,7 @@ class OverlayService : Service() {
     lateinit var txtStats: TextView
     lateinit var txtEntrada: TextView
     lateinit var gridNumeros: GridLayout
+    lateinit var scrollPasta: ScrollView
     lateinit var btnLeitura: Button
     lateinit var btnPasta: Button
     var pastaAberta = false
@@ -53,6 +54,7 @@ class OverlayService : Service() {
     var processando = false
     var leuAnterior = -1
     var contadorConfirmacao = 0
+    var ultimoTempoAnotado = 0L
     val handler = Handler(Looper.getMainLooper())
     val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
     fun corNumero(n: Int): Int {
@@ -118,7 +120,7 @@ class OverlayService : Service() {
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
                 btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
-                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; erroJaApitouPos = -1; leuAnterior = -1; contadorConfirmacao = 0; layoutUlt.removeAllViews() }
+                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; erroJaApitouPos = -1; leuAnterior = -1; contadorConfirmacao = 0; ultimoTempoAnotado = 0L; layoutUlt.removeAllViews() }
             }
             val btnDesfazer = botaoGrande("DESFAZER")
             btnDesfazer.setOnClickListener {
@@ -130,11 +132,11 @@ class OverlayService : Service() {
                 }
             }
             val btnLimpar = botaoGrande("LIMPA")
-            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; erroJaApitouPos = -1; leuAnterior = -1; contadorConfirmacao = 0; atualizar() }
+            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; erroJaApitouPos = -1; leuAnterior = -1; contadorConfirmacao = 0; ultimoTempoAnotado = 0L; atualizar() }
             btnPasta = botaoGrande("📁 PASTA")
             btnPasta.setOnClickListener {
                 pastaAberta = !pastaAberta
-                gridNumeros.visibility = if (pastaAberta) View.VISIBLE else View.GONE
+                scrollPasta.visibility = if (pastaAberta) View.VISIBLE else View.GONE
                 btnPasta.text = if (pastaAberta) "📂 FECHAR" else "📁 PASTA"
             }
             val btnSair = botaoGrande("SAIR")
@@ -154,10 +156,15 @@ class OverlayService : Service() {
             view.addView(linhaUlt)
             txtEntrada = TextView(this).apply { text = "AGUARDANDO..."; setTextColor(Color.YELLOW); textSize = 18f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER }
             txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0%"; setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER }
-            gridNumeros = GridLayout(this).apply { columnCount = 10; visibility = View.GONE; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
+            gridNumeros = GridLayout(this).apply { columnCount = 10; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
+            scrollPasta = ScrollView(this).apply {
+                visibility = View.GONE
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 600)
+                addView(gridNumeros)
+            }
             view.addView(txtEntrada)
             view.addView(txtStats)
-            view.addView(gridNumeros)
+            view.addView(scrollPasta)
             val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
             wm.addView(view, params)
         } catch (e: Exception) { e.printStackTrace() }
@@ -201,6 +208,10 @@ class OverlayService : Service() {
                     val lista = extrairDoisNumeros(vt)
                     if (lista.isEmpty()) { processando = false; return@addOnSuccessListener }
                     val novo = lista[0]
+                    if (historico.size >= 2 && novo == historico[historico.size - 2] && System.currentTimeMillis() - ultimoTempoAnotado < 5000) {
+                        leuAnterior = -1; contadorConfirmacao = 0
+                        processando = false; return@addOnSuccessListener
+                    }
                     val ehRepeticaoReal = historico.isNotEmpty() && historico.last() == novo && lista.size >= 2 && lista[0] == lista[1]
                     if (historico.isNotEmpty() && historico.last() == novo && !ehRepeticaoReal) {
                         leuAnterior = novo; contadorConfirmacao = 0
@@ -211,6 +222,7 @@ class OverlayService : Service() {
                         historico.add(lista[0])
                         processarAba3(lista[1])
                         processarAba3(lista[0])
+                        ultimoTempoAnotado = System.currentTimeMillis()
                         atualizar(); processando = false; return@addOnSuccessListener
                     }
                     if (novo != leuAnterior) {
@@ -220,6 +232,7 @@ class OverlayService : Service() {
                     contadorConfirmacao++
                     if (contadorConfirmacao < 2) { processando = false; return@addOnSuccessListener }
                     historico.add(novo)
+                    ultimoTempoAnotado = System.currentTimeMillis()
                     processarAba3(novo)
                     leuAnterior = -1; contadorConfirmacao = 0
                     atualizar(); processando = false
