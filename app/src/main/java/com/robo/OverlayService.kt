@@ -42,7 +42,7 @@ class OverlayService : Service() {
     var entradaNumero = -1
     var posEntrada = -1
     var aguardandoErro = false
-    var precisa2Erros = true
+    var erroJaApitouPos = -1
     var piscando = false
     var projection: MediaProjection? = null
     var reader: ImageReader? = null
@@ -115,7 +115,7 @@ class OverlayService : Service() {
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
                 btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
-                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = -1; contadorConfirmacao = 0; layoutUlt.removeAllViews() }
+                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; erroJaApitouPos = -1; leuAnterior = -1; contadorConfirmacao = 0; layoutUlt.removeAllViews() }
             }
             val btnDesfazer = botaoGrande("DESFAZER")
             btnDesfazer.setOnClickListener {
@@ -127,7 +127,7 @@ class OverlayService : Service() {
                 }
             }
             val btnLimpar = botaoGrande("LIMPA")
-            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; precisa2Erros = true; leuAnterior = -1; contadorConfirmacao = 0; atualizar() }
+            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; erroJaApitouPos = -1; leuAnterior = -1; contadorConfirmacao = 0; atualizar() }
             val btnSair = botaoGrande("SAIR")
             btnSair.setOnClickListener { stopSelf() }
             linhaBtn.addView(btnLeitura); linhaBtn.addView(btnDesfazer); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnSair)
@@ -207,10 +207,7 @@ class OverlayService : Service() {
                         processando = false; return@addOnSuccessListener
                     }
                     contadorConfirmacao++
-                    if (contadorConfirmacao < 2 && !ehRepeticaoReal) { processando = false; return@addOnSuccessListener }
-                    if (ehRepeticaoReal) {
-                        if (contadorConfirmacao < 2) { processando = false; return@addOnSuccessListener }
-                    }
+                    if (contadorConfirmacao < 2) { processando = false; return@addOnSuccessListener }
                     historico.add(novo)
                     processarAba3(novo)
                     leuAnterior = -1; contadorConfirmacao = 0
@@ -263,7 +260,7 @@ class OverlayService : Service() {
     fun processarAba3(novo: Int) {
         if (aguardandoErro && entradaColunas != null) {
             val acertou = novo == 0 || colunaPadrao(novo) in entradaColunas!!
-            if (acertou) { green++; g1++; redSeq = 0; precisa2Erros = true } else { red++; redSeq++; if (redSeq > redMax) redMax = redSeq; precisa2Erros = false }
+            if (acertou) { green++; g1++; redSeq = 0 } else { red++; redSeq++; if (redSeq > redMax) redMax = redSeq }
             aguardandoErro = false; entradaColunas = null; entradaNumero = -1
         }
         grupoAtual.add(novo)
@@ -271,18 +268,28 @@ class OverlayService : Service() {
             if (grupoAnterior.size == 10) marcaAnterior = grupoAtual.mapIndexed { i, v -> v == grupoAnterior[i] }.toMutableList() else marcaAnterior = MutableList(10) { true }
             grupoAnterior = grupoAtual.toMutableList()
             grupoAtual.clear()
+            erroJaApitouPos = -1
             return
         }
-        val errosAtual = if (grupoAnterior.size == 10) grupoAtual.mapIndexed { i, v -> v != grupoAnterior[i] }.count { it } else 0
-        val podePiscar = if (precisa2Erros) errosAtual >= 2 else true
-        if (podePiscar && grupoAnterior.size == 10 && marcaAnterior.size == 10 && !aguardandoErro) {
-            val proxPos = grupoAtual.size
-            for (p in proxPos until 10) {
-                if (!marcaAnterior[p]) {
-                    entradaNumero = grupoAnterior[p]
-                    val colErro = colunaPadrao(entradaNumero)
+        // NOVA JOGADA: 1 erro + 2 proximos da mesma coluna do erro = ENTRA NO CONTRARIO
+        if (grupoAnterior.size == 10 && !aguardandoErro) {
+            for (p in grupoAtual.indices) {
+                if (p == erroJaApitouPos) continue
+                if (p + 2 >= grupoAtual.size) continue
+                val numErro = grupoAtual[p]
+                if (numErro == 0) continue
+                val colErro = colunaPadrao(numErro)
+                val colAnterior = colunaPadrao(grupoAnterior[p])
+                // Erro: mesma coluna que o numero de baixo
+                if (colErro != colAnterior) continue
+                // 2 proximos tem que ser da MESMA coluna do erro (ex: 13 col 1, depois 34 col 1, 16 col 1)
+                val col1 = colunaPadrao(grupoAtual[p + 1])
+                val col2 = colunaPadrao(grupoAtual[p + 2])
+                if (col1 == colErro && col2 == colErro) {
+                    entradaNumero = numErro
                     entradaColunas = (1..3).filter { it != colErro }
                     posEntrada = p
+                    erroJaApitouPos = p
                     aguardandoErro = true
                     tocarSirene()
                     break
