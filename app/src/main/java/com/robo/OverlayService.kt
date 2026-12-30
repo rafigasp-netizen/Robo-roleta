@@ -29,8 +29,11 @@ class OverlayService : Service() {
     lateinit var layoutUlt: LinearLayout
     lateinit var scrollHist: HorizontalScrollView
     lateinit var txtStats: TextView
+    lateinit var txtEntrada: TextView
     lateinit var gridNumeros: GridLayout
     lateinit var btnLeitura: Button
+    lateinit var btnPasta: Button
+    var pastaAberta = false
     var leituraAtiva = false
     var historico = mutableListOf<Int>()
     var green = 0; var red = 0; var redMax = 0; var redSeq = 0
@@ -128,9 +131,15 @@ class OverlayService : Service() {
             }
             val btnLimpar = botaoGrande("LIMPA")
             btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; erroJaApitouPos = -1; leuAnterior = -1; contadorConfirmacao = 0; atualizar() }
+            btnPasta = botaoGrande("📁 PASTA")
+            btnPasta.setOnClickListener {
+                pastaAberta = !pastaAberta
+                gridNumeros.visibility = if (pastaAberta) View.VISIBLE else View.GONE
+                btnPasta.text = if (pastaAberta) "📂 FECHAR" else "📁 PASTA"
+            }
             val btnSair = botaoGrande("SAIR")
             btnSair.setOnClickListener { stopSelf() }
-            linhaBtn.addView(btnLeitura); linhaBtn.addView(btnDesfazer); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnSair)
+            linhaBtn.addView(btnLeitura); linhaBtn.addView(btnDesfazer); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnPasta); linhaBtn.addView(btnSair)
             view.addView(linhaBtn)
             val linhaUlt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             val lblUlt = TextView(this).apply { text = "HIST: "; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD) }
@@ -143,10 +152,12 @@ class OverlayService : Service() {
             }
             linhaUlt.addView(scrollHist)
             view.addView(linhaUlt)
-            txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0% | ENT: ---"; setTextColor(Color.WHITE); textSize = 12f }
-            gridNumeros = GridLayout(this).apply { columnCount = 10; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
-            view.addView(gridNumeros)
+            txtEntrada = TextView(this).apply { text = "AGUARDANDO..."; setTextColor(Color.YELLOW); textSize = 18f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER }
+            txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0%"; setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER }
+            gridNumeros = GridLayout(this).apply { columnCount = 10; visibility = View.GONE; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
+            view.addView(txtEntrada)
             view.addView(txtStats)
+            view.addView(gridNumeros)
             val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
             wm.addView(view, params)
         } catch (e: Exception) { e.printStackTrace() }
@@ -271,7 +282,6 @@ class OverlayService : Service() {
             erroJaApitouPos = -1
             return
         }
-        // NOVA JOGADA: 1 erro + 2 proximos da mesma coluna do erro = ENTRA NO CONTRARIO
         if (grupoAnterior.size == 10 && !aguardandoErro) {
             for (p in grupoAtual.indices) {
                 if (p == erroJaApitouPos) continue
@@ -280,9 +290,7 @@ class OverlayService : Service() {
                 if (numErro == 0) continue
                 val colErro = colunaPadrao(numErro)
                 val colAnterior = colunaPadrao(grupoAnterior[p])
-                // Erro: mesma coluna que o numero de baixo
                 if (colErro != colAnterior) continue
-                // 2 proximos tem que ser da MESMA coluna do erro (ex: 13 col 1, depois 34 col 1, 16 col 1)
                 val col1 = colunaPadrao(grupoAtual[p + 1])
                 val col2 = colunaPadrao(grupoAtual[p + 2])
                 if (col1 == colErro && col2 == colErro) {
@@ -330,8 +338,14 @@ class OverlayService : Service() {
             try { scrollHist.post { scrollHist.fullScroll(View.FOCUS_RIGHT) } } catch (_: Exception) {}
             val total = green + red
             val acerto = if (total > 0) green * 100 / total else 0
-            val entTxt = if (entradaColunas != null) "COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)" else "---"
-            txtStats.text = "GREEN $green RED $red $acerto% | ENT: $entTxt"
+            if (entradaColunas != null) {
+                txtEntrada.text = "👉 JOGAR COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)"
+                txtEntrada.setTextColor(Color.parseColor("#00E676"))
+            } else {
+                txtEntrada.text = "AGUARDANDO..."
+                txtEntrada.setTextColor(Color.YELLOW)
+            }
+            txtStats.text = "GREEN $green RED $red $acerto%"
             gridNumeros.removeAllViews()
             val blocos = historico.chunked(10)
             val blocosParaMostrar = blocos.reversed()
