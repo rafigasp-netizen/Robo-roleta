@@ -38,8 +38,8 @@ class OverlayService : Service() {
     lateinit var paramsOverlay: WindowManager.LayoutParams
     var pastaAberta = false
     var leituraAtiva = false
+    var estavaLendoAntesPasta = false
     var calibrando = false
-    // CORRIGIDO: subiu pra pegar o 31, 28 de cima - antes cortava eles
     var cropX = 0.01f
     var cropY = 0.285f
     var cropW = 0.11f
@@ -148,6 +148,20 @@ class OverlayService : Service() {
                 pastaAberta = !pastaAberta
                 scrollPasta.visibility = if (pastaAberta) View.VISIBLE else View.GONE
                 btnPasta.text = if (pastaAberta) "📂 FECHAR" else "📁 PASTA"
+                if (pastaAberta) {
+                    // CORRIGIDO: abriu a pasta, pausa pra nao ler ele mesmo
+                    estavaLendoAntesPasta = leituraAtiva
+                    leituraAtiva = false
+                    btnLeitura.text = "▶ LER"
+                } else {
+                    // CORRIGIDO: fechou a pasta, zera o Vencedores e volta a ler
+                    ultimoVencedoresLido = ""
+                    ultimaListaLida = listOf()
+                    contadorListaEstavel = 0
+                    leituraAtiva = estavaLendoAntesPasta
+                    btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
+                    atualizar()
+                }
             }
             btnCalibrar = botaoGrande("🎯 CALIBRAR")
             btnCalibrar.setOnClickListener {
