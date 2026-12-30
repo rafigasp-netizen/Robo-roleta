@@ -34,9 +34,18 @@ class OverlayService : Service() {
     lateinit var scrollPasta: ScrollView
     lateinit var btnLeitura: Button
     lateinit var btnPasta: Button
+    lateinit var btnCalibrar: Button
     lateinit var paramsOverlay: WindowManager.LayoutParams
     var pastaAberta = false
     var leituraAtiva = false
+    var calibrando = false
+    // Posicao do quadrado verde - voce arrasta e salva, ele lembra
+    var cropX = 0.015f
+    var cropY = 0.38f
+    var cropW = 0.08f
+    var cropH = 0.06f
+    lateinit var calibView: FrameLayout
+    lateinit var paramsCalib: WindowManager.LayoutParams
     var historico = mutableListOf<Int>()
     var green = 0; var red = 0; var redMax = 0; var redSeq = 0
     var g1 = 0; var g2 = 0; var g3 = 0
@@ -141,9 +150,21 @@ class OverlayService : Service() {
                 scrollPasta.visibility = if (pastaAberta) View.VISIBLE else View.GONE
                 btnPasta.text = if (pastaAberta) "📂 FECHAR" else "📁 PASTA"
             }
+            btnCalibrar = botaoGrande("🎯 CALIBRAR")
+            btnCalibrar.setOnClickListener {
+                calibrando = !calibrando
+                if (calibrando) {
+                    btnCalibrar.text = "✅ SALVAR"
+                    leituraAtiva = false; btnLeitura.text = "▶ LER"
+                    mostrarCalib()
+                } else {
+                    btnCalibrar.text = "🎯 CALIBRAR"
+                    esconderCalib()
+                }
+            }
             val btnSair = botaoGrande("SAIR")
             btnSair.setOnClickListener { stopSelf() }
-            linhaBtn.addView(btnLeitura); linhaBtn.addView(btnDesfazer); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnPasta); linhaBtn.addView(btnSair)
+            linhaBtn.addView(btnLeitura); linhaBtn.addView(btnDesfazer); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnPasta); linhaBtn.addView(btnCalibrar); linhaBtn.addView(btnSair)
             view.addView(linhaBtn)
             val linhaUlt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             val lblUlt = TextView(this).apply { text = "HIST: "; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD) }
@@ -167,11 +188,44 @@ class OverlayService : Service() {
             view.addView(txtEntrada)
             view.addView(txtStats)
             view.addView(scrollPasta)
-            // CENTRALIZADO: 94% da largura, no meio, com borda dos lados
             val largura = (resources.displayMetrics.widthPixels * 0.94).toInt()
             paramsOverlay = WindowManager.LayoutParams(largura, WindowManager.LayoutParams.WRAP_CONTENT, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; x = 0; y = 12 }
             wm.addView(view, paramsOverlay)
         } catch (e: Exception) { e.printStackTrace() }
+    }
+    fun mostrarCalib() {
+        try {
+            val metrics = resources.displayMetrics
+            val borda = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(6, Color.parseColor("#00E676")); setColor(Color.parseColor("#3300E676")); cornerRadius = 12f }
+            calibView = FrameLayout(this).apply {
+                background = borda
+                val txt = TextView(this@OverlayService).apply { text = "ARRASTE P/ CIMA DO 14, 8"; setTextColor(Color.parseColor("#00E676")); textSize = 10f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(4, 4, 4, 4) }
+                addView(txt)
+            }
+            var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
+            calibView.setOnTouchListener { _, ev ->
+                when (ev.action) {
+                    MotionEvent.ACTION_DOWN -> { downX = ev.rawX; downY = ev.rawY; startX = paramsCalib.x; startY = paramsCalib.y; true }
+                    MotionEvent.ACTION_MOVE -> {
+                        paramsCalib.x = (startX + (ev.rawX - downX)).toInt()
+                        paramsCalib.y = (startY + (ev.rawY - downY)).toInt()
+                        try { wm.updateViewLayout(calibView, paramsCalib) } catch (_: Exception) {}
+                        true
+                    }
+                    else -> true
+                }
+            }
+            paramsCalib = WindowManager.LayoutParams((metrics.widthPixels * cropW).toInt(), (metrics.heightPixels * cropH).toInt(), if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = (metrics.widthPixels * cropX).toInt(); y = (metrics.heightPixels * cropY).toInt() }
+            wm.addView(calibView, paramsCalib)
+        } catch (e: Exception) { }
+    }
+    fun esconderCalib() {
+        try {
+            val metrics = resources.displayMetrics
+            cropX = paramsCalib.x.toFloat() / metrics.widthPixels
+            cropY = paramsCalib.y.toFloat() / metrics.heightPixels
+            if (::calibView.isInitialized) wm.removeView(calibView)
+        } catch (e: Exception) { }
     }
     fun iniciarCaptura() {
         try {
@@ -200,11 +254,11 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val x0 = (bmpFull.width * 0.015).toInt()
-            val y0 = (bmpFull.height * 0.375).toInt()
-            val wCrop = (bmpFull.width * 0.08).toInt()
-            val hCrop = (bmpFull.height * 0.07).toInt()
-            val bmpHist = Bitmap.createBitmap(bmpFull, x0, y0, wCrop, hCrop)
+            val x0 = (bmpFull.width * cropX).toInt().coerceIn(0, bmpFull.width - 10)
+            val y0 = (bmpFull.height * cropY).toInt().coerceIn(0, bmpFull.height - 10)
+            val wCrop = (bmpFull.width * cropW).toInt()
+            val hCrop = (bmpFull.height * cropH).toInt()
+            val bmpHist = Bitmap.createBitmap(bmpFull, x0, y0, wCrop.coerceAtMost(bmpFull.width - x0), hCrop.coerceAtMost(bmpFull.height - y0))
             val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(input)
@@ -404,6 +458,7 @@ class OverlayService : Service() {
     }
     override fun onDestroy() {
         try { if (::wm.isInitialized && ::view.isInitialized) wm.removeView(view) } catch (e: Exception) {}
+        try { if (::calibView.isInitialized) wm.removeView(calibView) } catch (e: Exception) {}
         try { vdisplay?.release() } catch (e: Exception) {}
         try { reader?.close() } catch (e: Exception) {}
         try { projection?.stop() } catch (e: Exception) {}
