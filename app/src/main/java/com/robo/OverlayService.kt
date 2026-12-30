@@ -39,11 +39,11 @@ class OverlayService : Service() {
     var pastaAberta = false
     var leituraAtiva = false
     var calibrando = false
-    // Verde = historico completo da esquerda, do seu print
+    // CORRIGIDO: subiu pra pegar o 31, 28 de cima - antes cortava eles
     var cropX = 0.01f
-    var cropY = 0.32f
+    var cropY = 0.285f
     var cropW = 0.11f
-    var cropH = 0.55f
+    var cropH = 0.60f
     lateinit var calibView: FrameLayout
     lateinit var paramsCalib: WindowManager.LayoutParams
     var historico = mutableListOf<Int>()
@@ -63,6 +63,8 @@ class OverlayService : Service() {
     var vdisplay: VirtualDisplay? = null
     var processando = false
     var ultimoVencedoresLido = ""
+    var ultimaListaLida = listOf<Int>()
+    var contadorListaEstavel = 0
     val handler = Handler(Looper.getMainLooper())
     val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
     fun corNumero(n: Int): Int {
@@ -129,7 +131,7 @@ class OverlayService : Service() {
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
                 btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
-                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; erroJaApitouPos = -1; ultimoVencedoresLido = ""; layoutUlt.removeAllViews() }
+                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; erroJaApitouPos = -1; ultimoVencedoresLido = ""; ultimaListaLida = listOf(); contadorListaEstavel = 0; layoutUlt.removeAllViews() }
             }
             val btnDesfazer = botaoGrande("DESFAZER")
             btnDesfazer.setOnClickListener {
@@ -140,7 +142,7 @@ class OverlayService : Service() {
                 }
             }
             val btnLimpar = botaoGrande("LIMPA")
-            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; erroJaApitouPos = -1; ultimoVencedoresLido = ""; atualizar() }
+            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; erroJaApitouPos = -1; ultimoVencedoresLido = ""; ultimaListaLida = listOf(); contadorListaEstavel = 0; atualizar() }
             btnPasta = botaoGrande("📁 PASTA")
             btnPasta.setOnClickListener {
                 pastaAberta = !pastaAberta
@@ -251,7 +253,6 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            // 1) AMARELO: "Vencedores" la em cima - se nao apareceu, nem le
             val xA = (bmpFull.width * 0.02).toInt()
             val yA = (bmpFull.height * 0.185).toInt()
             val wA = (bmpFull.width * 0.35).toInt()
@@ -263,28 +264,30 @@ class OverlayService : Service() {
                     val textoA = vtA.text.uppercase()
                     val temVencedores = textoA.contains("VENCEDOR") || textoA.contains("VENCEDORE") || textoA.contains("VENCED")
                     if (!temVencedores) { processando = false; return@addOnSuccessListener }
-                    // Ja leu esse "Vencedores"? Espera o proximo
                     val chave = textoA.replace(Regex("[^0-9]"), "")
                     if (chave.isNotEmpty() && chave == ultimoVencedoresLido) { processando = false; return@addOnSuccessListener }
-                    // 2) VERDE: historico completo da esquerda
                     val x0 = (bmpFull.width * cropX).toInt().coerceIn(0, bmpFull.width - 10)
                     val y0 = (bmpFull.height * cropY).toInt().coerceIn(0, bmpFull.height - 10)
                     val wCrop = (bmpFull.width * cropW).toInt()
                     val hCrop = (bmpFull.height * cropH).toInt()
                     val bmpHist = Bitmap.createBitmap(bmpFull, x0, y0, wCrop.coerceAtMost(bmpFull.width - x0), hCrop.coerceAtMost(bmpFull.height - y0))
-                    val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 3, bmpHist.height * 3, true)
+                    val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
                     TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bmpZoom, 0))
                         .addOnSuccessListener { vt ->
                             val listaTopoPraBaixo = extrairHistoricoCompleto(vt)
                             if (listaTopoPraBaixo.size < 3) { processando = false; return@addOnSuccessListener }
-                            // No print: topo = mais novo (25), embaixo = mais antigo. Inverte p/ historico ficar antigo -> novo
+                            if (listaTopoPraBaixo != ultimaListaLida) {
+                                ultimaListaLida = listaTopoPraBaixo
+                                contadorListaEstavel = 1
+                                processando = false; return@addOnSuccessListener
+                            }
+                            contadorListaEstavel++
+                            if (contadorListaEstavel < 2) { processando = false; return@addOnSuccessListener }
                             val listaCronologica = listaTopoPraBaixo.reversed()
-                            // So adiciona o que e novo
                             if (historico.isEmpty()) {
                                 historico.addAll(listaCronologica)
                                 for (n in listaCronologica) processarAba3(n)
                             } else {
-                                // Pega so os que ainda nao tem no fim
                                 val ultimo = historico.last()
                                 val idx = listaCronologica.lastIndexOf(ultimo)
                                 val novos = if (idx >= 0) listaCronologica.subList(idx + 1, listaCronologica.size) else listOf(listaCronologica.last())
@@ -294,6 +297,7 @@ class OverlayService : Service() {
                                 }
                             }
                             if (chave.isNotEmpty()) ultimoVencedoresLido = chave
+                            ultimaListaLida = listOf(); contadorListaEstavel = 0
                             atualizar(); processando = false
                         }.addOnFailureListener { processando = false }
                 }.addOnFailureListener { processando = false }
@@ -321,7 +325,7 @@ class OverlayService : Service() {
         var topAtual = -1000
         var junto = ""
         for (item in linhas) {
-            if (item.first - topAtual > 25) {
+            if (item.first - topAtual > 40) {
                 if (junto.isNotEmpty()) {
                     val n = junto.toIntOrNull()
                     if (n != null && n in 0..36 && junto.length <= 2) res.add(n)
