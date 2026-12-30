@@ -34,6 +34,7 @@ class OverlayService : Service() {
     lateinit var scrollPasta: ScrollView
     lateinit var btnLeitura: Button
     lateinit var btnPasta: Button
+    lateinit var paramsOverlay: WindowManager.LayoutParams
     var pastaAberta = false
     var leituraAtiva = false
     var historico = mutableListOf<Int>()
@@ -114,8 +115,9 @@ class OverlayService : Service() {
     fun criarOverlay() {
         try {
             wm = getSystemService(WINDOW_SERVICE) as WindowManager
-            view = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#F20B0B1A")); setPadding(10, 6, 10, 6) }
-            val linhaBtn = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val fundo = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = 24f; setColor(Color.parseColor("#F20B0B1A")) }
+            view = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = fundo; setPadding(14, 10, 14, 10); gravity = Gravity.CENTER_HORIZONTAL }
+            val linhaBtn = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             btnLeitura = botaoGrande("▶ LER")
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
@@ -143,10 +145,10 @@ class OverlayService : Service() {
             btnSair.setOnClickListener { stopSelf() }
             linhaBtn.addView(btnLeitura); linhaBtn.addView(btnDesfazer); linhaBtn.addView(btnLimpar); linhaBtn.addView(btnPasta); linhaBtn.addView(btnSair)
             view.addView(linhaBtn)
-            val linhaUlt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val linhaUlt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             val lblUlt = TextView(this).apply { text = "HIST: "; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD) }
             linhaUlt.addView(lblUlt)
-            layoutUlt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            layoutUlt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             scrollHist = HorizontalScrollView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 isHorizontalScrollBarEnabled = false
@@ -165,8 +167,10 @@ class OverlayService : Service() {
             view.addView(txtEntrada)
             view.addView(txtStats)
             view.addView(scrollPasta)
-            val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
-            wm.addView(view, params)
+            // CENTRALIZADO: 94% da largura, no meio, com borda dos lados
+            val largura = (resources.displayMetrics.widthPixels * 0.94).toInt()
+            paramsOverlay = WindowManager.LayoutParams(largura, WindowManager.LayoutParams.WRAP_CONTENT, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; x = 0; y = 12 }
+            wm.addView(view, paramsOverlay)
         } catch (e: Exception) { e.printStackTrace() }
     }
     fun iniciarCaptura() {
@@ -196,10 +200,10 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val x0 = (bmpFull.width * 0.06).toInt()
-            val y0 = (bmpFull.height * 0.335).toInt()
-            val wCrop = (bmpFull.width * 0.075).toInt()
-            val hCrop = (bmpFull.height * 0.06).toInt()
+            val x0 = (bmpFull.width * 0.015).toInt()
+            val y0 = (bmpFull.height * 0.375).toInt()
+            val wCrop = (bmpFull.width * 0.08).toInt()
+            val hCrop = (bmpFull.height * 0.07).toInt()
             val bmpHist = Bitmap.createBitmap(bmpFull, x0, y0, wCrop, hCrop)
             val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
             val input = InputImage.fromBitmap(bmpZoom, 0)
@@ -208,6 +212,10 @@ class OverlayService : Service() {
                     val lista = extrairDoisNumeros(vt)
                     if (lista.isEmpty()) { processando = false; return@addOnSuccessListener }
                     val novo = lista[0]
+                    if (historico.size >= 2 && historico.last() == novo && historico[historico.size - 2] == novo) {
+                        leuAnterior = -1; contadorConfirmacao = 0
+                        processando = false; return@addOnSuccessListener
+                    }
                     if (historico.size >= 2 && novo == historico[historico.size - 2] && System.currentTimeMillis() - ultimoTempoAnotado < 5000) {
                         leuAnterior = -1; contadorConfirmacao = 0
                         processando = false; return@addOnSuccessListener
