@@ -162,6 +162,7 @@ class OverlayService : Service() {
                     btnCalibrar.text = "✅ SALVAR"
                     leituraAtiva = false; btnLeitura.text = "▶ LER"
                     mostrarCalib()
+                    iniciarTesteCalib()
                 } else {
                     btnCalibrar.text = "🎯 CALIBRAR"
                     esconderCalib()
@@ -198,22 +199,43 @@ class OverlayService : Service() {
             wm.addView(view, paramsOverlay)
         } catch (e: Exception) { e.printStackTrace() }
     }
+    // NOVO: quadrado livre - arrasta no meio move, arrasta no ↘ redimensiona, e ja testa lendo
     fun mostrarCalib() {
         try {
             val metrics = resources.displayMetrics
-            val borda = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(6, Color.parseColor("#00E676")); setColor(Color.parseColor("#3300E676")); cornerRadius = 12f }
-            calibView = FrameLayout(this).apply {
-                background = borda
-                val txt = TextView(this@OverlayService).apply { text = "ARRASTE P/ CIMA DO HISTORICO VERDE"; setTextColor(Color.parseColor("#00E676")); textSize = 10f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(4, 4, 4, 4) }
-                addView(txt)
+            val borda = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(6, Color.parseColor("#00E676")); setColor(Color.parseColor("#2200E676")); cornerRadius = 12f }
+            calibView = FrameLayout(this).apply { background = borda }
+            // Alca de redimensionar no canto inferior direito
+            val alca = TextView(this).apply {
+                text = "↘"; textSize = 28f; setTextColor(Color.parseColor("#00E676")); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                setBackgroundColor(Color.parseColor("#AA000000"))
+                layoutParams = FrameLayout.LayoutParams(110, 110, Gravity.BOTTOM or Gravity.END)
             }
-            var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
+            calibView.addView(alca)
+            var modoResize = false
+            var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var startW = 0; var startH = 0
             calibView.setOnTouchListener { _, ev ->
                 when (ev.action) {
-                    MotionEvent.ACTION_DOWN -> { downX = ev.rawX; downY = ev.rawY; startX = paramsCalib.x; startY = paramsCalib.y; true }
+                    MotionEvent.ACTION_DOWN -> {
+                        // Se tocou perto do canto inferior direito (150px), e resize, senao move
+                        val lx = ev.x; val ly = ev.y
+                        modoResize = lx > calibView.width - 160 && ly > calibView.height - 160
+                        downX = ev.rawX; downY = ev.rawY; startX = paramsCalib.x; startY = paramsCalib.y; startW = paramsCalib.width; startH = paramsCalib.height
+                        true
+                    }
                     MotionEvent.ACTION_MOVE -> {
-                        paramsCalib.x = (startX + (ev.rawX - downX)).toInt()
-                        paramsCalib.y = (startY + (ev.rawY - downY)).toInt()
+                        if (modoResize) {
+                            val novoW = (startW + (ev.rawX - downX)).toInt().coerceIn(80, metrics.widthPixels)
+                            val novoH = (startH + (ev.rawY - downY)).toInt().coerceIn(200, metrics.heightPixels)
+                            paramsCalib.width = novoW; paramsCalib.height = novoH
+                            cropW = novoW.toFloat() / metrics.widthPixels
+                            cropH = novoH.toFloat() / metrics.heightPixels
+                        } else {
+                            paramsCalib.x = (startX + (ev.rawX - downX)).toInt()
+                            paramsCalib.y = (startY + (ev.rawY - downY)).toInt()
+                            cropX = paramsCalib.x.toFloat() / metrics.widthPixels
+                            cropY = paramsCalib.y.toFloat() / metrics.heightPixels
+                        }
                         try { wm.updateViewLayout(calibView, paramsCalib) } catch (_: Exception) {}
                         true
                     }
@@ -224,12 +246,67 @@ class OverlayService : Service() {
             wm.addView(calibView, paramsCalib)
         } catch (e: Exception) { }
     }
+    fun iniciarTesteCalib() {
+        handler.postDelayed(object : Runnable {
+            override fun run() {
+                if (!calibrando) return
+                // Teste ao vivo: le o quadrado e mostra no HIST sem salvar no historico oficial
+                lerTesteCalib()
+                handler.postDelayed(this, 1500)
+            }
+        }, 500)
+    }
+    fun lerTesteCalib() {
+        if (processando) return
+        val img = reader?.acquireLatestImage() ?: return
+        processando = true
+        try {
+            val planes = img.planes
+            val buffer = planes[0].buffer
+            val pixelStride = planes[0].pixelStride
+            val rowStride = planes[0].rowStride
+            val rowPadding = rowStride - pixelStride * img.width
+            val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
+            bmpFull.copyPixelsFromBuffer(buffer)
+            img.close()
+            val x0 = (bmpFull.width * cropX).toInt().coerceIn(0, bmpFull.width - 10)
+            val y0 = (bmpFull.height * cropY).toInt().coerceIn(0, bmpFull.height - 10)
+            val wCrop = (bmpFull.width * cropW).toInt()
+            val hCrop = (bmpFull.height * cropH).toInt()
+            val bmpHist = Bitmap.createBitmap(bmpFull, x0, y0, wCrop.coerceAtMost(bmpFull.width - x0), hCrop.coerceAtMost(bmpFull.height - y0))
+            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bmpZoom, 0))
+                .addOnSuccessListener { vt ->
+                    val lista = extrairHistoricoCompleto(vt)
+                    // Mostra o teste no HIST
+                    layoutUlt.removeAllViews()
+                    for (n in lista.reversed().take(15)) {
+                        val caixa = TextView(this).apply {
+                            text = "$n"; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                            setBackgroundColor(corFundoNumero(n)); setPadding(8, 4, 8, 4)
+                            val p = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); p.setMargins(2, 0, 2, 0); layoutParams = p
+                        }
+                        layoutUlt.addView(caixa)
+                    }
+                    txtEntrada.text = "TESTE: ajuste ate bater - ${lista.size} numeros"
+                    txtEntrada.setTextColor(Color.parseColor("#00E676"))
+                    processando = false
+                }.addOnFailureListener { processando = false }
+        } catch (e: Exception) {
+            processando = false
+            try { img.close() } catch (_: Exception) {}
+        }
+    }
     fun esconderCalib() {
         try {
             val metrics = resources.displayMetrics
             cropX = paramsCalib.x.toFloat() / metrics.widthPixels
             cropY = paramsCalib.y.toFloat() / metrics.heightPixels
+            cropW = paramsCalib.width.toFloat() / metrics.widthPixels
+            cropH = paramsCalib.height.toFloat() / metrics.heightPixels
             if (::calibView.isInitialized) wm.removeView(calibView)
+            txtEntrada.text = "AGUARDANDO..."
+            txtEntrada.setTextColor(Color.YELLOW)
         } catch (e: Exception) { }
     }
     fun iniciarCaptura() {
@@ -275,8 +352,6 @@ class OverlayService : Service() {
                             for (n in listaCronologica) processarAba3(n)
                             atualizar()
                         } else {
-                            // CORRIGIDO: compara a lista toda, nao so o ultimo numero
-                            // Se a lista nova comeca igual ao historico, o que sobrou no fim e novo
                             var novos: List<Int>? = null
                             if (listaCronologica.size >= historico.size && listaCronologica.subList(0, historico.size) == historico) {
                                 novos = listaCronologica.subList(historico.size, listaCronologica.size)
