@@ -40,12 +40,16 @@ class OverlayService : Service() {
     var leituraAtiva = false
     var estavaLendoAntesPasta = false
     var calibrando = false
+    var quadradoTravado = false
     var cropX = 0.01f
     var cropY = 0.28f
     var cropW = 0.11f
     var cropH = 0.62f
     lateinit var calibView: FrameLayout
     lateinit var paramsCalib: WindowManager.LayoutParams
+    lateinit var calibControles: LinearLayout
+    lateinit var paramsControles: WindowManager.LayoutParams
+    lateinit var btnTravar: Button
     var historico = mutableListOf<Int>()
     var green = 0; var red = 0; var redMax = 0; var redSeq = 0
     var g1 = 0; var g2 = 0; var g3 = 0
@@ -99,6 +103,9 @@ class OverlayService : Service() {
     }
     fun botaoGrande(txt: String): Button {
         return Button(this).apply { text = txt; textSize = 11f; setPadding(2, 2, 2, 2); layoutParams = LinearLayout.LayoutParams(0, 90, 1f) }
+    }
+    fun botaoCalib(txt: String): Button {
+        return Button(this).apply { text = txt; textSize = 14f; setTypeface(null, Typeface.BOLD); setPadding(4, 4, 4, 4); layoutParams = LinearLayout.LayoutParams(0, 110, 1f) }
     }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -161,7 +168,9 @@ class OverlayService : Service() {
                 if (calibrando) {
                     btnCalibrar.text = "✅ SALVAR"
                     leituraAtiva = false; btnLeitura.text = "▶ LER"
+                    quadradoTravado = false
                     mostrarCalib()
+                    mostrarControlesCalib()
                     iniciarTesteCalib()
                 } else {
                     btnCalibrar.text = "🎯 CALIBRAR"
@@ -199,13 +208,12 @@ class OverlayService : Service() {
             wm.addView(view, paramsOverlay)
         } catch (e: Exception) { e.printStackTrace() }
     }
-    // NOVO: quadrado livre - arrasta no meio move, arrasta no ↘ redimensiona, e ja testa lendo
     fun mostrarCalib() {
         try {
             val metrics = resources.displayMetrics
-            val borda = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(6, Color.parseColor("#00E676")); setColor(Color.parseColor("#2200E676")); cornerRadius = 12f }
+            // Borda mais grossa e firme pra print
+            val borda = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(8, Color.parseColor("#00E676")); setColor(Color.parseColor("#2200E676")); cornerRadius = 12f }
             calibView = FrameLayout(this).apply { background = borda }
-            // Alca de redimensionar no canto inferior direito
             val alca = TextView(this).apply {
                 text = "↘"; textSize = 28f; setTextColor(Color.parseColor("#00E676")); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
                 setBackgroundColor(Color.parseColor("#AA000000"))
@@ -215,9 +223,9 @@ class OverlayService : Service() {
             var modoResize = false
             var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var startW = 0; var startH = 0
             calibView.setOnTouchListener { _, ev ->
+                if (quadradoTravado) return@setOnTouchListener true
                 when (ev.action) {
                     MotionEvent.ACTION_DOWN -> {
-                        // Se tocou perto do canto inferior direito (150px), e resize, senao move
                         val lx = ev.x; val ly = ev.y
                         modoResize = lx > calibView.width - 160 && ly > calibView.height - 160
                         downX = ev.rawX; downY = ev.rawY; startX = paramsCalib.x; startY = paramsCalib.y; startW = paramsCalib.width; startH = paramsCalib.height
@@ -246,11 +254,63 @@ class OverlayService : Service() {
             wm.addView(calibView, paramsCalib)
         } catch (e: Exception) { }
     }
+    // NOVO: barrinha de ajuste fino + travar pra print
+    fun mostrarControlesCalib() {
+        try {
+            val metrics = resources.displayMetrics
+            calibControles = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.parseColor("#E6000000"))
+                setPadding(8, 8, 8, 8)
+            }
+            val linha1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val bEsq = botaoCalib("◀"); bEsq.setOnClickListener { moverCalib(-3, 0) }
+            val bDir = botaoCalib("▶"); bDir.setOnClickListener { moverCalib(3, 0) }
+            val bCima = botaoCalib("▲"); bCima.setOnClickListener { moverCalib(0, -3) }
+            val bBaixo = botaoCalib("▼"); bBaixo.setOnClickListener { moverCalib(0, 3) }
+            linha1.addView(bEsq); linha1.addView(bDir); linha1.addView(bCima); linha1.addView(bBaixo)
+            val linha2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val bMenos = botaoCalib("- TAM"); bMenos.setOnClickListener { tamanhoCalib(-6) }
+            val bMais = botaoCalib("+ TAM"); bMais.setOnClickListener { tamanhoCalib(6) }
+            btnTravar = botaoCalib("🔒 TRAVAR")
+            btnTravar.setOnClickListener {
+                quadradoTravado = !quadradoTravado
+                btnTravar.text = if (quadradoTravado) "🔓 DESTRAVAR" else "🔒 TRAVAR"
+                // Quando trava, borda fica amarela e mais firme pra print
+                val cor = if (quadradoTravado) Color.parseColor("#FFEB3B") else Color.parseColor("#00E676")
+                calibView.background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(8, cor); setColor(Color.parseColor("#2200E676")); cornerRadius = 12f }
+            }
+            linha2.addView(bMenos); linha2.addView(bMais); linha2.addView(btnTravar)
+            calibControles.addView(linha1); calibControles.addView(linha2)
+            paramsControles = WindowManager.LayoutParams((metrics.widthPixels * 0.94).toInt(), WindowManager.LayoutParams.WRAP_CONTENT, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; x = 0; y = 20 }
+            wm.addView(calibControles, paramsControles)
+        } catch (e: Exception) { }
+    }
+    fun moverCalib(dx: Int, dy: Int) {
+        if (quadradoTravado) return
+        try {
+            val metrics = resources.displayMetrics
+            paramsCalib.x += dx; paramsCalib.y += dy
+            cropX = paramsCalib.x.toFloat() / metrics.widthPixels
+            cropY = paramsCalib.y.toFloat() / metrics.heightPixels
+            wm.updateViewLayout(calibView, paramsCalib)
+        } catch (e: Exception) { }
+    }
+    fun tamanhoCalib(delta: Int) {
+        if (quadradoTravado) return
+        try {
+            val metrics = resources.displayMetrics
+            paramsCalib.width = (paramsCalib.width + delta).coerceIn(80, metrics.widthPixels)
+            paramsCalib.height = (paramsCalib.height + delta * 3).coerceIn(200, metrics.heightPixels)
+            cropW = paramsCalib.width.toFloat() / metrics.widthPixels
+            cropH = paramsCalib.height.toFloat() / metrics.heightPixels
+            wm.updateViewLayout(calibView, paramsCalib)
+        } catch (e: Exception) { }
+    }
     fun iniciarTesteCalib() {
         handler.postDelayed(object : Runnable {
             override fun run() {
                 if (!calibrando) return
-                // Teste ao vivo: le o quadrado e mostra no HIST sem salvar no historico oficial
                 lerTesteCalib()
                 handler.postDelayed(this, 1500)
             }
@@ -278,9 +338,8 @@ class OverlayService : Service() {
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bmpZoom, 0))
                 .addOnSuccessListener { vt ->
                     val lista = extrairHistoricoCompleto(vt)
-                    // Mostra o teste no HIST
                     layoutUlt.removeAllViews()
-                    for (n in lista.reversed().take(15)) {
+                    for (n in lista.take(15)) {
                         val caixa = TextView(this).apply {
                             text = "$n"; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
                             setBackgroundColor(corFundoNumero(n)); setPadding(8, 4, 8, 4)
@@ -288,8 +347,8 @@ class OverlayService : Service() {
                         }
                         layoutUlt.addView(caixa)
                     }
-                    txtEntrada.text = "TESTE: ajuste ate bater - ${lista.size} numeros"
-                    txtEntrada.setTextColor(Color.parseColor("#00E676"))
+                    txtEntrada.text = if (quadradoTravado) "🔒 TRAVADO p/ PRINT - ${lista.size} numeros" else "TESTE: ajuste ate bater - ${lista.size} numeros"
+                    txtEntrada.setTextColor(if (quadradoTravado) Color.parseColor("#FFEB3B") else Color.parseColor("#00E676"))
                     processando = false
                 }.addOnFailureListener { processando = false }
         } catch (e: Exception) {
@@ -305,6 +364,7 @@ class OverlayService : Service() {
             cropW = paramsCalib.width.toFloat() / metrics.widthPixels
             cropH = paramsCalib.height.toFloat() / metrics.heightPixels
             if (::calibView.isInitialized) wm.removeView(calibView)
+            if (::calibControles.isInitialized) wm.removeView(calibControles)
             txtEntrada.text = "AGUARDANDO..."
             txtEntrada.setTextColor(Color.YELLOW)
         } catch (e: Exception) { }
@@ -465,7 +525,7 @@ class OverlayService : Service() {
     fun atualizar() {
         try {
             layoutUlt.removeAllViews()
-            val ultimos = historico.takeLast(15).reversed()
+            val ultimos = historico.reversed().take(15)
             for (n in ultimos) {
                 val caixa = TextView(this).apply {
                     text = "$n"; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
@@ -525,6 +585,7 @@ class OverlayService : Service() {
     override fun onDestroy() {
         try { if (::wm.isInitialized && ::view.isInitialized) wm.removeView(view) } catch (e: Exception) {}
         try { if (::calibView.isInitialized) wm.removeView(calibView) } catch (e: Exception) {}
+        try { if (::calibControles.isInitialized) wm.removeView(calibControles) } catch (e: Exception) {}
         try { vdisplay?.release() } catch (e: Exception) {}
         try { reader?.close() } catch (e: Exception) {}
         try { projection?.stop() } catch (e: Exception) {}
