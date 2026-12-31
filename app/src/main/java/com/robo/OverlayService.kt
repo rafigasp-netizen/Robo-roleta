@@ -41,9 +41,9 @@ class OverlayService : Service() {
     var estavaLendoAntesPasta = false
     var calibrando = false
     var cropX = 0.01f
-    var cropY = 0.30f
+    var cropY = 0.28f
     var cropW = 0.11f
-    var cropH = 0.60f
+    var cropH = 0.62f
     lateinit var calibView: FrameLayout
     lateinit var paramsCalib: WindowManager.LayoutParams
     var historico = mutableListOf<Int>()
@@ -261,7 +261,6 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            // NOVO GATILHO: "Aguarde a proxima rodada" no meio - nao e tampado pelo robo
             val xA = (bmpFull.width * 0.25).toInt()
             val yA = (bmpFull.height * 0.35).toInt()
             val wA = (bmpFull.width * 0.50).toInt()
@@ -275,42 +274,65 @@ class OverlayService : Service() {
                     val acabouDeAparecer = temAgora && !viuAguardeAntes
                     viuAguardeAntes = temAgora
                     if (!acabouDeAparecer) { processando = false; return@addOnSuccessListener }
-                    val x0 = (bmpFull.width * cropX).toInt().coerceIn(0, bmpFull.width - 10)
-                    val y0 = (bmpFull.height * cropY).toInt().coerceIn(0, bmpFull.height - 10)
-                    val wCrop = (bmpFull.width * cropW).toInt()
-                    val hCrop = (bmpFull.height * cropH).toInt()
-                    val bmpHist = Bitmap.createBitmap(bmpFull, x0, y0, wCrop.coerceAtMost(bmpFull.width - x0), hCrop.coerceAtMost(bmpFull.height - y0))
-                    val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
-                    TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bmpZoom, 0))
-                        .addOnSuccessListener { vt ->
-                            val listaTopoPraBaixo = extrairHistoricoCompleto(vt)
-                            if (listaTopoPraBaixo.size < 3) { processando = false; return@addOnSuccessListener }
-                            val listaCronologica = listaTopoPraBaixo.reversed()
-                            if (historico.isEmpty()) {
-                                historico.addAll(listaCronologica)
-                                for (n in listaCronologica) processarAba3(n)
-                                atualizar()
-                            } else {
-                                val ultimo = historico.last()
-                                val idx = listaCronologica.lastIndexOf(ultimo)
-                                if (idx >= 0 && idx < listaCronologica.size - 1) {
-                                    val novos = listaCronologica.subList(idx + 1, listaCronologica.size)
-                                    for (n in novos) {
-                                        historico.add(n)
-                                        processarAba3(n)
-                                    }
-                                    atualizar()
-                                } else if (idx < 0) {
-                                    val novo = listaTopoPraBaixo[0]
-                                    if (novo != ultimo) {
-                                        historico.add(novo)
-                                        processarAba3(novo)
-                                        atualizar()
-                                    }
-                                }
+                    // CORRIGIDO: espera 1,5s pra coluna parar de descer antes de ler
+                    handler.postDelayed({
+                        lerHistoricoAgora()
+                    }, 1500)
+                    processando = false
+                }.addOnFailureListener { processando = false }
+        } catch (e: Exception) {
+            processando = false
+            try { img.close() } catch (_: Exception) {}
+        }
+    }
+    fun lerHistoricoAgora() {
+        if (processando) return
+        val img = reader?.acquireLatestImage() ?: return
+        processando = true
+        try {
+            val planes = img.planes
+            val buffer = planes[0].buffer
+            val pixelStride = planes[0].pixelStride
+            val rowStride = planes[0].rowStride
+            val rowPadding = rowStride - pixelStride * img.width
+            val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
+            bmpFull.copyPixelsFromBuffer(buffer)
+            img.close()
+            val x0 = (bmpFull.width * cropX).toInt().coerceIn(0, bmpFull.width - 10)
+            val y0 = (bmpFull.height * cropY).toInt().coerceIn(0, bmpFull.height - 10)
+            val wCrop = (bmpFull.width * cropW).toInt()
+            val hCrop = (bmpFull.height * cropH).toInt()
+            val bmpHist = Bitmap.createBitmap(bmpFull, x0, y0, wCrop.coerceAtMost(bmpFull.width - x0), hCrop.coerceAtMost(bmpFull.height - y0))
+            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bmpZoom, 0))
+                .addOnSuccessListener { vt ->
+                    val listaTopoPraBaixo = extrairHistoricoCompleto(vt)
+                    if (listaTopoPraBaixo.size < 3) { processando = false; return@addOnSuccessListener }
+                    val listaCronologica = listaTopoPraBaixo.reversed()
+                    if (historico.isEmpty()) {
+                        historico.addAll(listaCronologica)
+                        for (n in listaCronologica) processarAba3(n)
+                        atualizar()
+                    } else {
+                        val ultimo = historico.last()
+                        val idx = listaCronologica.lastIndexOf(ultimo)
+                        if (idx >= 0 && idx < listaCronologica.size - 1) {
+                            val novos = listaCronologica.subList(idx + 1, listaCronologica.size)
+                            for (n in novos) {
+                                historico.add(n)
+                                processarAba3(n)
                             }
-                            processando = false
-                        }.addOnFailureListener { processando = false }
+                            atualizar()
+                        } else if (idx < 0) {
+                            val novo = listaTopoPraBaixo[0]
+                            if (novo != ultimo) {
+                                historico.add(novo)
+                                processarAba3(novo)
+                                atualizar()
+                            }
+                        }
+                    }
+                    processando = false
                 }.addOnFailureListener { processando = false }
         } catch (e: Exception) {
             processando = false
