@@ -62,7 +62,6 @@ class OverlayService : Service() {
     var reader: ImageReader? = null
     var vdisplay: VirtualDisplay? = null
     var processando = false
-    var viuAguardeAntes = false
     val handler = Handler(Looper.getMainLooper())
     val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
     fun corNumero(n: Int): Int {
@@ -129,7 +128,7 @@ class OverlayService : Service() {
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
                 btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
-                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; erroJaApitouPos = -1; viuAguardeAntes = false; layoutUlt.removeAllViews() }
+                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; erroJaApitouPos = -1; layoutUlt.removeAllViews() }
             }
             val btnDesfazer = botaoGrande("DESFAZER")
             btnDesfazer.setOnClickListener {
@@ -140,7 +139,7 @@ class OverlayService : Service() {
                 }
             }
             val btnLimpar = botaoGrande("LIMPA")
-            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; erroJaApitouPos = -1; viuAguardeAntes = false; atualizar() }
+            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; erroJaApitouPos = -1; atualizar() }
             btnPasta = botaoGrande("📁 PASTA")
             btnPasta.setOnClickListener {
                 pastaAberta = !pastaAberta
@@ -153,7 +152,6 @@ class OverlayService : Service() {
                 } else {
                     leituraAtiva = estavaLendoAntesPasta
                     btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
-                    viuAguardeAntes = false
                     atualizar()
                 }
             }
@@ -244,48 +242,11 @@ class OverlayService : Service() {
             }, handler)
             vdisplay = projection?.createVirtualDisplay("robo", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
             handler.postDelayed(object : Runnable {
-                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 800) }
+                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 1000) }
             }, 800)
         } catch (e: Exception) { }
     }
     fun lerTela() {
-        if (processando) return
-        val img = reader?.acquireLatestImage() ?: return
-        processando = true
-        try {
-            val planes = img.planes
-            val buffer = planes[0].buffer
-            val pixelStride = planes[0].pixelStride
-            val rowStride = planes[0].rowStride
-            val rowPadding = rowStride - pixelStride * img.width
-            val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
-            bmpFull.copyPixelsFromBuffer(buffer)
-            img.close()
-            val xA = (bmpFull.width * 0.25).toInt()
-            val yA = (bmpFull.height * 0.35).toInt()
-            val wA = (bmpFull.width * 0.50).toInt()
-            val hA = (bmpFull.height * 0.05).toInt()
-            val bmpMeio = Bitmap.createBitmap(bmpFull, xA, yA, wA, hA)
-            val zoomA = Bitmap.createScaledBitmap(bmpMeio, bmpMeio.width * 3, bmpMeio.height * 3, true)
-            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(zoomA, 0))
-                .addOnSuccessListener { vtA ->
-                    val textoA = vtA.text.uppercase()
-                    val temAgora = textoA.contains("AGUARDE") || textoA.contains("PROXIMA") || textoA.contains("PROXIMA RODADA")
-                    val acabouDeAparecer = temAgora && !viuAguardeAntes
-                    viuAguardeAntes = temAgora
-                    if (!acabouDeAparecer) { processando = false; return@addOnSuccessListener }
-                    // CORRIGIDO: espera 1,5s pra coluna parar de descer antes de ler
-                    handler.postDelayed({
-                        lerHistoricoAgora()
-                    }, 1500)
-                    processando = false
-                }.addOnFailureListener { processando = false }
-        } catch (e: Exception) {
-            processando = false
-            try { img.close() } catch (_: Exception) {}
-        }
-    }
-    fun lerHistoricoAgora() {
         if (processando) return
         val img = reader?.acquireLatestImage() ?: return
         processando = true
@@ -307,27 +268,28 @@ class OverlayService : Service() {
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bmpZoom, 0))
                 .addOnSuccessListener { vt ->
                     val listaTopoPraBaixo = extrairHistoricoCompleto(vt)
-                    if (listaTopoPraBaixo.size < 3) { processando = false; return@addOnSuccessListener }
-                    val listaCronologica = listaTopoPraBaixo.reversed()
-                    if (historico.isEmpty()) {
-                        historico.addAll(listaCronologica)
-                        for (n in listaCronologica) processarAba3(n)
-                        atualizar()
-                    } else {
-                        val ultimo = historico.last()
-                        val idx = listaCronologica.lastIndexOf(ultimo)
-                        if (idx >= 0 && idx < listaCronologica.size - 1) {
-                            val novos = listaCronologica.subList(idx + 1, listaCronologica.size)
-                            for (n in novos) {
-                                historico.add(n)
-                                processarAba3(n)
-                            }
+                    if (listaTopoPraBaixo.size >= 3) {
+                        val listaCronologica = listaTopoPraBaixo.reversed()
+                        if (historico.isEmpty()) {
+                            historico.addAll(listaCronologica)
+                            for (n in listaCronologica) processarAba3(n)
                             atualizar()
-                        } else if (idx < 0) {
-                            val novo = listaTopoPraBaixo[0]
-                            if (novo != ultimo) {
-                                historico.add(novo)
-                                processarAba3(novo)
+                        } else {
+                            // CORRIGIDO: compara a lista toda, nao so o ultimo numero
+                            // Se a lista nova comeca igual ao historico, o que sobrou no fim e novo
+                            var novos: List<Int>? = null
+                            if (listaCronologica.size >= historico.size && listaCronologica.subList(0, historico.size) == historico) {
+                                novos = listaCronologica.subList(historico.size, listaCronologica.size)
+                            } else {
+                                val ultimo = historico.last()
+                                val idx = listaCronologica.lastIndexOf(ultimo)
+                                if (idx >= 0 && idx < listaCronologica.size - 1) novos = listaCronologica.subList(idx + 1, listaCronologica.size)
+                            }
+                            if (novos != null && novos.isNotEmpty()) {
+                                for (n in novos) {
+                                    historico.add(n)
+                                    processarAba3(n)
+                                }
                                 atualizar()
                             }
                         }
