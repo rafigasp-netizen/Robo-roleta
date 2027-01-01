@@ -41,15 +41,18 @@ class OverlayService : Service() {
     var estavaLendoAntesPasta = false
     var calibrando = false
     var quadradoTravado = false
-    var cropX = 0.01f
-    var cropY = 0.28f
-    var cropW = 0.11f
-    var cropH = 0.62f
-    lateinit var calibView: FrameLayout
-    lateinit var paramsCalib: WindowManager.LayoutParams
+    var quadradoSelecionado = 0
+    // 10 QUADRADINHOS LIVRES - cada um com seu x,y,w,h
+    var cropXs = MutableList(10) { 0.01f }
+    var cropYs = MutableList(10) { 0.28f + it * 0.06f }
+    var cropWs = MutableList(10) { 0.11f }
+    var cropHs = MutableList(10) { 0.055f }
+    var calibViews = mutableListOf<FrameLayout>()
+    var paramsCalibs = mutableListOf<WindowManager.LayoutParams>()
     lateinit var calibControles: LinearLayout
     lateinit var paramsControles: WindowManager.LayoutParams
     lateinit var btnTravar: Button
+    lateinit var txtQualQuadrado: TextView
     var historico = mutableListOf<Int>()
     var green = 0; var red = 0; var redMax = 0; var redSeq = 0
     var g1 = 0; var g2 = 0; var g3 = 0
@@ -106,6 +109,9 @@ class OverlayService : Service() {
     }
     fun botaoCalib(txt: String): Button {
         return Button(this).apply { text = txt; textSize = 14f; setTypeface(null, Typeface.BOLD); setPadding(4, 4, 4, 4); layoutParams = LinearLayout.LayoutParams(0, 110, 1f) }
+    }
+    fun botaoQuadrado(i: Int): Button {
+        return Button(this).apply { text = "${i+1}"; textSize = 13f; setTypeface(null, Typeface.BOLD); setPadding(2, 2, 2, 2); layoutParams = LinearLayout.LayoutParams(0, 90, 1f) }
     }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -215,50 +221,78 @@ class OverlayService : Service() {
             wm.addView(view, paramsOverlay)
         } catch (e: Exception) { e.printStackTrace() }
     }
+    // 10 QUADRADINHOS LIVRES
     fun mostrarCalib() {
         try {
+            calibViews.clear(); paramsCalibs.clear()
             val metrics = resources.displayMetrics
-            val borda = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(8, Color.parseColor("#00E676")); setColor(Color.parseColor("#2200E676")); cornerRadius = 12f }
-            calibView = FrameLayout(this).apply { background = borda }
-            val alca = TextView(this).apply {
-                text = "↘"; textSize = 28f; setTextColor(Color.parseColor("#00E676")); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-                setBackgroundColor(Color.parseColor("#AA000000"))
-                layoutParams = FrameLayout.LayoutParams(110, 110, Gravity.BOTTOM or Gravity.END)
-            }
-            calibView.addView(alca)
-            var modoResize = false
-            var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var startW = 0; var startH = 0
-            calibView.setOnTouchListener { _, ev ->
-                if (quadradoTravado) return@setOnTouchListener true
-                when (ev.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        val lx = ev.x; val ly = ev.y
-                        modoResize = lx > calibView.width - 160 && ly > calibView.height - 160
-                        downX = ev.rawX; downY = ev.rawY; startX = paramsCalib.x; startY = paramsCalib.y; startW = paramsCalib.width; startH = paramsCalib.height
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (modoResize) {
-                            val novoW = (startW + (ev.rawX - downX)).toInt().coerceIn(80, metrics.widthPixels)
-                            val novoH = (startH + (ev.rawY - downY)).toInt().coerceIn(200, metrics.heightPixels)
-                            paramsCalib.width = novoW; paramsCalib.height = novoH
-                            cropW = novoW.toFloat() / metrics.widthPixels
-                            cropH = novoH.toFloat() / metrics.heightPixels
-                        } else {
-                            paramsCalib.x = (startX + (ev.rawX - downX)).toInt()
-                            paramsCalib.y = (startY + (ev.rawY - downY)).toInt()
-                            cropX = paramsCalib.x.toFloat() / metrics.widthPixels
-                            cropY = paramsCalib.y.toFloat() / metrics.heightPixels
-                        }
-                        try { wm.updateViewLayout(calibView, paramsCalib) } catch (_: Exception) {}
-                        true
-                    }
-                    else -> true
+            for (i in 0 until 10) {
+                val idx = i
+                val cor = if (idx == quadradoSelecionado) Color.parseColor("#FFEB3B") else Color.parseColor("#00E676")
+                val borda = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(5, cor); setColor(Color.parseColor("#2200E676")); cornerRadius = 8f }
+                val v = FrameLayout(this).apply { background = borda }
+                val lbl = TextView(this).apply {
+                    text = "${idx+1}"; textSize = 14f; setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                    setBackgroundColor(Color.parseColor("#AA000000"))
+                    layoutParams = FrameLayout.LayoutParams(56, 56, Gravity.TOP or Gravity.START)
                 }
+                v.addView(lbl)
+                val alca = TextView(this).apply {
+                    text = "↘"; textSize = 20f; setTextColor(cor); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                    setBackgroundColor(Color.parseColor("#AA000000"))
+                    layoutParams = FrameLayout.LayoutParams(80, 80, Gravity.BOTTOM or Gravity.END)
+                }
+                v.addView(alca)
+                var modoResize = false
+                var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var startW = 0; var startH = 0
+                v.setOnTouchListener { _, ev ->
+                    if (quadradoTravado) return@setOnTouchListener true
+                    quadradoSelecionado = idx
+                    atualizarCoresCalib()
+                    atualizarTextoSelecionado()
+                    when (ev.action) {
+                        MotionEvent.ACTION_DOWN -> {
+                            val lx = ev.x; val ly = ev.y
+                            modoResize = lx > v.width - 110 && ly > v.height - 110
+                            downX = ev.rawX; downY = ev.rawY; startX = paramsCalibs[idx].x; startY = paramsCalibs[idx].y; startW = paramsCalibs[idx].width; startH = paramsCalibs[idx].height
+                            true
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            if (modoResize) {
+                                val novoW = (startW + (ev.rawX - downX)).toInt().coerceIn(60, metrics.widthPixels)
+                                val novoH = (startH + (ev.rawY - downY)).toInt().coerceIn(50, metrics.heightPixels)
+                                paramsCalibs[idx].width = novoW; paramsCalibs[idx].height = novoH
+                                cropWs[idx] = novoW.toFloat() / metrics.widthPixels
+                                cropHs[idx] = novoH.toFloat() / metrics.heightPixels
+                            } else {
+                                paramsCalibs[idx].x = (startX + (ev.rawX - downX)).toInt()
+                                paramsCalibs[idx].y = (startY + (ev.rawY - downY)).toInt()
+                                cropXs[idx] = paramsCalibs[idx].x.toFloat() / metrics.widthPixels
+                                cropYs[idx] = paramsCalibs[idx].y.toFloat() / metrics.heightPixels
+                            }
+                            try { wm.updateViewLayout(v, paramsCalibs[idx]) } catch (_: Exception) {}
+                            true
+                        }
+                        else -> true
+                    }
+                }
+                val p = WindowManager.LayoutParams((metrics.widthPixels * cropWs[idx]).toInt(), (metrics.heightPixels * cropHs[idx]).toInt(), if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = (metrics.widthPixels * cropXs[idx]).toInt(); y = (metrics.heightPixels * cropYs[idx]).toInt() }
+                paramsCalibs.add(p)
+                calibViews.add(v)
+                wm.addView(v, p)
             }
-            paramsCalib = WindowManager.LayoutParams((metrics.widthPixels * cropW).toInt(), (metrics.heightPixels * cropH).toInt(), if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = (metrics.widthPixels * cropX).toInt(); y = (metrics.heightPixels * cropY).toInt() }
-            wm.addView(calibView, paramsCalib)
         } catch (e: Exception) { }
+    }
+    fun atualizarCoresCalib() {
+        try {
+            for (i in calibViews.indices) {
+                val cor = if (i == quadradoSelecionado) Color.parseColor("#FFEB3B") else Color.parseColor("#00E676")
+                calibViews[i].background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(5, cor); setColor(Color.parseColor("#2200E676")); cornerRadius = 8f }
+            }
+        } catch (_: Exception) {}
+    }
+    fun atualizarTextoSelecionado() {
+        try { if (::txtQualQuadrado.isInitialized) txtQualQuadrado.text = "QUADRADINHO ${quadradoSelecionado+1} SELECIONADO - arraste ele, puxe o ↘ pra tamanho" } catch (_: Exception) {}
     }
     fun mostrarControlesCalib() {
         try {
@@ -268,6 +302,21 @@ class OverlayService : Service() {
                 setBackgroundColor(Color.parseColor("#E6000000"))
                 setPadding(8, 8, 8, 8)
             }
+            txtQualQuadrado = TextView(this).apply { text = "QUADRADINHO 1 SELECIONADO - arraste ele, puxe o ↘ pra tamanho"; setTextColor(Color.YELLOW); textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER }
+            calibControles.addView(txtQualQuadrado)
+            val linhaQ1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (i in 0 until 5) {
+                val b = botaoQuadrado(i)
+                b.setOnClickListener { quadradoSelecionado = i; atualizarCoresCalib(); atualizarTextoSelecionado() }
+                linhaQ1.addView(b)
+            }
+            val linhaQ2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (i in 5 until 10) {
+                val b = botaoQuadrado(i)
+                b.setOnClickListener { quadradoSelecionado = i; atualizarCoresCalib(); atualizarTextoSelecionado() }
+                linhaQ2.addView(b)
+            }
+            calibControles.addView(linhaQ1); calibControles.addView(linhaQ2)
             val linha1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val bEsq = botaoCalib("◀"); bEsq.setOnClickListener { moverCalib(-3, 0) }
             val bDir = botaoCalib("▶"); bDir.setOnClickListener { moverCalib(3, 0) }
@@ -281,8 +330,6 @@ class OverlayService : Service() {
             btnTravar.setOnClickListener {
                 quadradoTravado = !quadradoTravado
                 btnTravar.text = if (quadradoTravado) "🔓 DESTRAVAR" else "🔒 TRAVAR"
-                val cor = if (quadradoTravado) Color.parseColor("#FFEB3B") else Color.parseColor("#00E676")
-                calibView.background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(8, cor); setColor(Color.parseColor("#2200E676")); cornerRadius = 12f }
             }
             linha2.addView(bMenos); linha2.addView(bMais); linha2.addView(btnTravar)
             calibControles.addView(linha1); calibControles.addView(linha2)
@@ -294,21 +341,23 @@ class OverlayService : Service() {
         if (quadradoTravado) return
         try {
             val metrics = resources.displayMetrics
-            paramsCalib.x += dx; paramsCalib.y += dy
-            cropX = paramsCalib.x.toFloat() / metrics.widthPixels
-            cropY = paramsCalib.y.toFloat() / metrics.heightPixels
-            wm.updateViewLayout(calibView, paramsCalib)
+            val i = quadradoSelecionado
+            paramsCalibs[i].x += dx; paramsCalibs[i].y += dy
+            cropXs[i] = paramsCalibs[i].x.toFloat() / metrics.widthPixels
+            cropYs[i] = paramsCalibs[i].y.toFloat() / metrics.heightPixels
+            wm.updateViewLayout(calibViews[i], paramsCalibs[i])
         } catch (e: Exception) { }
     }
     fun tamanhoCalib(delta: Int) {
         if (quadradoTravado) return
         try {
             val metrics = resources.displayMetrics
-            paramsCalib.width = (paramsCalib.width + delta).coerceIn(80, metrics.widthPixels)
-            paramsCalib.height = (paramsCalib.height + delta * 3).coerceIn(200, metrics.heightPixels)
-            cropW = paramsCalib.width.toFloat() / metrics.widthPixels
-            cropH = paramsCalib.height.toFloat() / metrics.heightPixels
-            wm.updateViewLayout(calibView, paramsCalib)
+            val i = quadradoSelecionado
+            paramsCalibs[i].width = (paramsCalibs[i].width + delta).coerceIn(60, metrics.widthPixels)
+            paramsCalibs[i].height = (paramsCalibs[i].height + delta).coerceIn(50, metrics.heightPixels)
+            cropWs[i] = paramsCalibs[i].width.toFloat() / metrics.widthPixels
+            cropHs[i] = paramsCalibs[i].height.toFloat() / metrics.heightPixels
+            wm.updateViewLayout(calibViews[i], paramsCalibs[i])
         } catch (e: Exception) { }
     }
     fun iniciarTesteCalib() {
@@ -319,6 +368,23 @@ class OverlayService : Service() {
                 handler.postDelayed(this, 1500)
             }
         }, 500)
+    }
+    fun lerUmQuadrado(idx: Int, bmpFull: Bitmap, callback: (Int?) -> Unit) {
+        try {
+            val x0 = (bmpFull.width * cropXs[idx]).toInt().coerceIn(0, bmpFull.width - 10)
+            val y0 = (bmpFull.height * cropYs[idx]).toInt().coerceIn(0, bmpFull.height - 10)
+            val wCrop = (bmpFull.width * cropWs[idx]).toInt()
+            val hCrop = (bmpFull.height * cropHs[idx]).toInt()
+            val bmp = Bitmap.createBitmap(bmpFull, x0, y0, wCrop.coerceAtMost(bmpFull.width - x0), hCrop.coerceAtMost(bmpFull.height - y0))
+            val bmpZoom = Bitmap.createScaledBitmap(bmp, bmp.width * 4, bmp.height * 4, true)
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bmpZoom, 0))
+                .addOnSuccessListener { vt ->
+                    var txt = vt.text.trim().uppercase().replace("O","0").replace("Q","0").replace("D","0")
+                    txt = txt.replace(Regex("[^0-9]"), "")
+                    val n = if (txt.length in 1..2) txt.toIntOrNull() else null
+                    callback(if (n != null && n in 0..36) n else null)
+                }.addOnFailureListener { callback(null) }
+        } catch (e: Exception) { callback(null) }
     }
     fun lerTesteCalib() {
         if (processando) return
@@ -333,17 +399,11 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val x0 = (bmpFull.width * cropX).toInt().coerceIn(0, bmpFull.width - 10)
-            val y0 = (bmpFull.height * cropY).toInt().coerceIn(0, bmpFull.height - 10)
-            val wCrop = (bmpFull.width * cropW).toInt()
-            val hCrop = (bmpFull.height * cropH).toInt()
-            val bmpHist = Bitmap.createBitmap(bmpFull, x0, y0, wCrop.coerceAtMost(bmpFull.width - x0), hCrop.coerceAtMost(bmpFull.height - y0))
-            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
-            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bmpZoom, 0))
-                .addOnSuccessListener { vt ->
-                    val lista = extrairHistoricoCompleto(vt)
+            val lista = mutableListOf<Int>()
+            fun lerProximo(idx: Int) {
+                if (idx >= 10) {
                     layoutUlt.removeAllViews()
-                    for (n in lista.take(15)) {
+                    for (n in lista) {
                         val caixa = TextView(this).apply {
                             text = "$n"; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
                             setBackgroundColor(corFundoNumero(n)); setPadding(8, 4, 8, 4)
@@ -352,10 +412,17 @@ class OverlayService : Service() {
                         layoutUlt.addView(caixa)
                     }
                     try { scrollHist.post { scrollHist.fullScroll(View.FOCUS_LEFT) } } catch (_: Exception) {}
-                    txtEntrada.text = if (quadradoTravado) "🔒 TRAVADO p/ PRINT - ${lista.size} numeros" else "TESTE: ajuste ate bater - ${lista.size} numeros"
+                    txtEntrada.text = if (quadradoTravado) "🔒 TRAVADO - ${lista.size} numeros lidos" else "TESTE: ajuste ate bater - ${lista.joinToString(" ")}"
                     txtEntrada.setTextColor(if (quadradoTravado) Color.parseColor("#FFEB3B") else Color.parseColor("#00E676"))
                     processando = false
-                }.addOnFailureListener { processando = false }
+                    return
+                }
+                lerUmQuadrado(idx, bmpFull) { n ->
+                    if (n != null) lista.add(n)
+                    lerProximo(idx + 1)
+                }
+            }
+            lerProximo(0)
         } catch (e: Exception) {
             processando = false
             try { img.close() } catch (_: Exception) {}
@@ -364,11 +431,14 @@ class OverlayService : Service() {
     fun esconderCalib() {
         try {
             val metrics = resources.displayMetrics
-            cropX = paramsCalib.x.toFloat() / metrics.widthPixels
-            cropY = paramsCalib.y.toFloat() / metrics.heightPixels
-            cropW = paramsCalib.width.toFloat() / metrics.widthPixels
-            cropH = paramsCalib.height.toFloat() / metrics.heightPixels
-            if (::calibView.isInitialized) wm.removeView(calibView)
+            for (i in 0 until 10) {
+                cropXs[i] = paramsCalibs[i].x.toFloat() / metrics.widthPixels
+                cropYs[i] = paramsCalibs[i].y.toFloat() / metrics.heightPixels
+                cropWs[i] = paramsCalibs[i].width.toFloat() / metrics.widthPixels
+                cropHs[i] = paramsCalibs[i].height.toFloat() / metrics.heightPixels
+            }
+            for (v in calibViews) wm.removeView(v)
+            calibViews.clear(); paramsCalibs.clear()
             if (::calibControles.isInitialized) wm.removeView(calibControles)
             txtEntrada.text = "AGUARDANDO..."
             txtEntrada.setTextColor(Color.YELLOW)
@@ -401,15 +471,9 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val x0 = (bmpFull.width * cropX).toInt().coerceIn(0, bmpFull.width - 10)
-            val y0 = (bmpFull.height * cropY).toInt().coerceIn(0, bmpFull.height - 10)
-            val wCrop = (bmpFull.width * cropW).toInt()
-            val hCrop = (bmpFull.height * cropH).toInt()
-            val bmpHist = Bitmap.createBitmap(bmpFull, x0, y0, wCrop.coerceAtMost(bmpFull.width - x0), hCrop.coerceAtMost(bmpFull.height - y0))
-            val bmpZoom = Bitmap.createScaledBitmap(bmpHist, bmpHist.width * 4, bmpHist.height * 4, true)
-            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bmpZoom, 0))
-                .addOnSuccessListener { vt ->
-                    val listaTopoPraBaixo = extrairHistoricoCompleto(vt)
+            val listaTopoPraBaixo = mutableListOf<Int>()
+            fun lerProximo(idx: Int) {
+                if (idx >= 10) {
                     if (listaTopoPraBaixo.size >= 3) {
                         val listaCronologica = listaTopoPraBaixo.reversed()
                         if (historico.isEmpty()) {
@@ -422,57 +486,28 @@ class OverlayService : Service() {
                                 novos = listaCronologica.subList(historico.size, listaCronologica.size)
                             } else {
                                 val ultimo = historico.last()
-                                val idx = listaCronologica.lastIndexOf(ultimo)
-                                if (idx >= 0 && idx < listaCronologica.size - 1) novos = listaCronologica.subList(idx + 1, listaCronologica.size)
+                                val idx2 = listaCronologica.lastIndexOf(ultimo)
+                                if (idx2 >= 0 && idx2 < listaCronologica.size - 1) novos = listaCronologica.subList(idx2 + 1, listaCronologica.size)
                             }
                             if (novos != null && novos.isNotEmpty()) {
-                                for (n in novos) {
-                                    historico.add(n)
-                                    processarAba3(n)
-                                }
+                                for (n in novos) { historico.add(n); processarAba3(n) }
                                 atualizar()
                             }
                         }
                     }
                     processando = false
-                }.addOnFailureListener { processando = false }
+                    return
+                }
+                lerUmQuadrado(idx, bmpFull) { n ->
+                    if (n != null) listaTopoPraBaixo.add(n)
+                    lerProximo(idx + 1)
+                }
+            }
+            lerProximo(0)
         } catch (e: Exception) {
             processando = false
             try { img.close() } catch (_: Exception) {}
         }
-    }
-    fun extrairHistoricoCompleto(vt: Text): List<Int> {
-        val linhas = mutableListOf<Pair<Int, String>>()
-        for (block in vt.textBlocks) {
-            for (line in block.lines) {
-                val box = line.boundingBox
-                if (box == null) {
-                } else {
-                    var txt = line.text.trim().uppercase().replace("O", "0").replace("Q", "0").replace("D", "0")
-                    txt = txt.replace(Regex("[^0-9]"), "")
-                    if (txt.isNotEmpty()) linhas.add(Pair(box.top, txt))
-                }
-            }
-        }
-        if (linhas.isEmpty()) return emptyList()
-        linhas.sortBy { it.first }
-        val res = mutableListOf<Int>()
-        var topAtual = -1000
-        var junto = ""
-        for (item in linhas) {
-            if (item.first - topAtual > 40) {
-                if (junto.isNotEmpty()) {
-                    val n = junto.toIntOrNull()
-                    if (n != null && n in 0..36 && junto.length <= 2) res.add(n)
-                }
-                junto = item.second; topAtual = item.first
-            } else { junto += item.second }
-        }
-        if (junto.isNotEmpty()) {
-            val n = junto.toIntOrNull()
-            if (n != null && n in 0..36 && junto.length <= 2) res.add(n)
-        }
-        return res
     }
     fun processarAba3(novo: Int) {
         if (aguardandoErro && entradaColunas != null) {
@@ -554,15 +589,14 @@ class OverlayService : Service() {
             txtStats.text = "GREEN $green RED $red $acerto%"
             gridNumeros.removeAllViews()
             val blocos = historico.chunked(10)
-            // PASTA EM COLUNA: cada bloco de 10 e uma coluna em pe
             val blocosParaMostrar = blocos.reversed()
             for ((posExibicao, bloco) in blocosParaMostrar.withIndex()) {
                 val indiceOriginal = blocos.size - 1 - posExibicao
                 for ((posNaFileira, n) in bloco.withIndex()) {
                     val quadro = FrameLayout(this).apply {
                         layoutParams = GridLayout.LayoutParams(
-                            GridLayout.spec(posNaFileira, 1f),
-                            GridLayout.spec(posExibicao, 1f)
+                            GridLayout.spec(posExibicao, 1f),
+                            GridLayout.spec(posNaFileira, 1f)
                         ).apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; setMargins(1, 4, 1, 4) }
                     }
                     val bola = TextView(this).apply {
@@ -590,7 +624,7 @@ class OverlayService : Service() {
     }
     override fun onDestroy() {
         try { if (::wm.isInitialized && ::view.isInitialized) wm.removeView(view) } catch (e: Exception) {}
-        try { if (::calibView.isInitialized) wm.removeView(calibView) } catch (e: Exception) {}
+        try { for (v in calibViews) wm.removeView(v) } catch (e: Exception) {}
         try { if (::calibControles.isInitialized) wm.removeView(calibControles) } catch (e: Exception) {}
         try { vdisplay?.release() } catch (e: Exception) {}
         try { reader?.close() } catch (e: Exception) {}
