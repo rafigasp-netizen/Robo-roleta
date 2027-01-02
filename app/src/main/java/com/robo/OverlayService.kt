@@ -73,6 +73,9 @@ class OverlayService : Service() {
     var ultimoNomeAmarelo = ""
     val handler = Handler(Looper.getMainLooper())
     val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
+    fun nomeQuadrado(idx: Int): String {
+        return nomesQuadrados.getOrNull(idx) ?: "Q${idx+1}"
+    }
     fun corNumero(n: Int): Int {
         return when {
             n == 0 -> Color.parseColor("#00E676")
@@ -228,7 +231,7 @@ class OverlayService : Service() {
             val borda = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(5, corBorda); setColor(Color.parseColor(corFundo)); cornerRadius = 8f }
             val v = FrameLayout(this).apply { background = borda }
             val lbl = TextView(this).apply {
-                text = nomesQuadrados.getOrElse(idx) { "Q${idx+1}" }; textSize = 14f; setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                text = nomeQuadrado(idx); textSize = 14f; setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
                 setBackgroundColor(Color.parseColor("#AA000000"))
                 layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, 56, Gravity.TOP or Gravity.START).apply { setMargins(4,4,4,4) }
                 setPadding(10, 4, 10, 4)
@@ -304,7 +307,7 @@ class OverlayService : Service() {
         atualizarTextoSelecionado(); atualizarTextoQtd()
     }
     fun atualizarTextoSelecionado() {
-        try { if (::txtQualQuadrado.isInitialized) txtQualQuadrado.text = "${nomesQuadrados.getOrElse(quadradoSelecionado){"Q${quadradoSelecionado+1}"}} selecionado - arraste, puxe ↘ p/ tamanho" } catch (_: Exception) {}
+        try { if (::txtQualQuadrado.isInitialized) txtQualQuadrado.text = "${nomeQuadrado(quadradoSelecionado)} selecionado - arraste, puxe ↘ p/ tamanho" } catch (_: Exception) {}
     }
     fun atualizarTextoQtd() {
         try { if (::txtQtd.isInitialized) txtQtd.text = "${cropXs.size} QUADRADOS" } catch (_: Exception) {}
