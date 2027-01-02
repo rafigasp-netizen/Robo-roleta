@@ -408,7 +408,7 @@ class OverlayService : Service() {
             img.close()
             lerQuadradoTexto(0, bmpFull) { txtAmarelo ->
                 lerQuadradoTexto(1, bmpFull) { txtNumeros ->
-                    val numeros = Regex("\\b(0|[1-9]|[12][0-9]|3[0-6])\\b").findAll(txtNumeros.replace("\n"," ")).mapNotNull { it.value.toIntOrNull() }.filter { it in 0..36 }.take(15)
+                    val numeros = Regex("\\b(0|[1-9]|[12][0-9]|3[0-6])\\b").findAll(txtNumeros.replace("\n"," ")).mapNotNull { it.value.toIntOrNull() }.filter { it in 0..36 }.take(15).toList()
                     txtEntrada.text = "AMARELO: [$txtAmarelo] | NUMEROS: ${numeros.joinToString(" ")}"
                     txtEntrada.setTextColor(if (txtAmarelo.isNotEmpty()) Color.parseColor("#FFEB3B") else Color.WHITE)
                     processando = false
@@ -480,7 +480,7 @@ class OverlayService : Service() {
                 ultimoNomeAmarelo = txtAmarelo
                 esperandoAmareloSumir = true
                 lerQuadradoTexto(1, bmpFull) { txtNumeros ->
-                    val listaTopoPraBaixo = Regex("\\b(0|[1-9]|[12][0-9]|3[0-6])\\b").findAll(txtNumeros.replace("\n"," ")).mapNotNull { it.value.toIntOrNull() }.filter { it in 0..36 }.take(15)
+                    val listaTopoPraBaixo = Regex("\\b(0|[1-9]|[12][0-9]|3[0-6])\\b").findAll(txtNumeros.replace("\n"," ")).mapNotNull { it.value.toIntOrNull() }.filter { it in 0..36 }.take(15).toList()
                     if (listaTopoPraBaixo.isNotEmpty()) {
                         val listaCronologica = listaTopoPraBaixo.reversed()
                         if (historico.isEmpty()) {
