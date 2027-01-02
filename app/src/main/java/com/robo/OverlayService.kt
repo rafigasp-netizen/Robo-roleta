@@ -41,8 +41,7 @@ class OverlayService : Service() {
     var calibrando = false
     var quadradoTravado = false
     var quadradoSelecionado = 0
-    // SO 2 QUADRADOS: 0 = AMARELO (ganhador), 1 = NUMEROS
-    var nomesQuadrados = listOf("AMARELO", "NUMEROS")
+    var nomesQuadrados = mutableListOf("AMARELO", "NUMEROS")
     var cropXs = mutableListOf(0.30f, 0.01f)
     var cropYs = mutableListOf(0.25f, 0.28f)
     var cropWs = mutableListOf(0.35f, 0.11f)
@@ -224,7 +223,6 @@ class OverlayService : Service() {
     fun criarUmQuadrado(idx: Int) {
         try {
             val metrics = resources.displayMetrics
-            // AMARELO = amarelo, NUMEROS = verde
             val corBorda = if (idx == 0) Color.parseColor("#FFEB3B") else Color.parseColor("#00E676")
             val corFundo = if (idx == 0) "#33FFEB3B" else "#2200E676"
             val borda = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(5, corBorda); setColor(Color.parseColor(corFundo)); cornerRadius = 8f }
@@ -290,7 +288,7 @@ class OverlayService : Service() {
     fun adicionarQuadrado() {
         if (cropXs.size >= 5) return
         cropXs.add(0.01f); cropYs.add(0.50f); cropWs.add(0.20f); cropHs.add(0.08f)
-        nomesQuadrados = nomesQuadrados + "EXTRA ${cropXs.size}"
+        nomesQuadrados.add("EXTRA ${cropXs.size}")
         criarUmQuadrado(cropXs.size - 1)
         quadradoSelecionado = cropXs.size - 1
         atualizarTextoSelecionado(); atualizarTextoQtd()
@@ -301,6 +299,7 @@ class OverlayService : Service() {
         try { wm.removeView(calibViews[idx]) } catch (_: Exception) {}
         calibViews.removeAt(idx); paramsCalibs.removeAt(idx)
         cropXs.removeAt(idx); cropYs.removeAt(idx); cropWs.removeAt(idx); cropHs.removeAt(idx)
+        if (nomesQuadrados.size > 2) nomesQuadrados.removeAt(nomesQuadrados.size - 1)
         quadradoSelecionado = (quadradoSelecionado).coerceIn(0, cropXs.size - 1)
         atualizarTextoSelecionado(); atualizarTextoQtd()
     }
@@ -460,17 +459,14 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            // 1 - LE O QUADRADO AMARELO PRIMEIRO
             lerQuadradoTexto(0, bmpFull) { txtAmarelo ->
                 val temAmarelo = txtAmarelo.length >= 2
                 if (!temAmarelo) {
-                    // Amarelo sumiu, libera pra pegar o proximo
                     esperandoAmareloSumir = false
                     processando = false
                     return@lerQuadradoTexto
                 }
                 if (esperandoAmareloSumir) {
-                    // Ja pegou esse ganhador, espera ele sumir
                     processando = false
                     return@lerQuadradoTexto
                 }
@@ -478,13 +474,11 @@ class OverlayService : Service() {
                     processando = false
                     return@lerQuadradoTexto
                 }
-                // 2 - AMARELO APARECEU = NUMERO NOVO! LE OS NUMEROS AGORA
                 ultimoNomeAmarelo = txtAmarelo
                 esperandoAmareloSumir = true
                 lerQuadradoTexto(1, bmpFull) { txtNumeros ->
                     val listaTopoPraBaixo = Regex("\\b(0|[1-9]|[12][0-9]|3[0-6])\\b").findAll(txtNumeros.replace("\n"," ")).mapNotNull { it.value.toIntOrNull() }.filter { it in 0..36 }.take(15)
                     if (listaTopoPraBaixo.isNotEmpty()) {
-                        // Topo = mais novo, inverte pra cronologico
                         val listaCronologica = listaTopoPraBaixo.reversed()
                         if (historico.isEmpty()) {
                             historico.addAll(listaCronologica)
@@ -503,7 +497,6 @@ class OverlayService : Service() {
                                 for (n in novos) { historico.add(n); processarAba3(n) }
                                 atualizar()
                             } else {
-                                // Se nao achou por comparacao, pega so o primeiro da lista (o mais novo)
                                 val maisNovo = listaTopoPraBaixo.first()
                                 if (historico.lastOrNull() != maisNovo) {
                                     historico.add(maisNovo); processarAba3(maisNovo); atualizar()
@@ -595,8 +588,7 @@ class OverlayService : Service() {
                 txtEntrada.text = "👉 JOGAR COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)"
                 txtEntrada.setTextColor(Color.parseColor("#00E676"))
             } else {
-                // Mantem o texto do ganhador se tiver, senao aguardando
-                if (!txtEntrada.text.startsWith("GANHADOR")) {
+                if (!txtEntrada.text.toString().startsWith("GANHADOR")) {
                     txtEntrada.text = "ESPERANDO AMARELO..."
                     txtEntrada.setTextColor(Color.YELLOW)
                 }
