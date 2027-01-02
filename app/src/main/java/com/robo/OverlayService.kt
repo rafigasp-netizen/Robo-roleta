@@ -19,7 +19,6 @@ import android.view.*
 import android.widget.*
 import androidx.core.app.NotificationCompat
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
@@ -42,11 +41,12 @@ class OverlayService : Service() {
     var calibrando = false
     var quadradoTravado = false
     var quadradoSelecionado = 0
-    // QUADRADINHOS DINAMICOS - comeca com 3, + / - adiciona e tira
-    var cropXs = mutableListOf(0.01f, 0.01f, 0.01f)
-    var cropYs = mutableListOf(0.28f, 0.34f, 0.40f)
-    var cropWs = mutableListOf(0.11f, 0.11f, 0.11f)
-    var cropHs = mutableListOf(0.055f, 0.055f, 0.055f)
+    // SO 2 QUADRADOS: 0 = AMARELO (ganhador), 1 = NUMEROS
+    var nomesQuadrados = listOf("AMARELO", "NUMEROS")
+    var cropXs = mutableListOf(0.30f, 0.01f)
+    var cropYs = mutableListOf(0.25f, 0.28f)
+    var cropWs = mutableListOf(0.35f, 0.11f)
+    var cropHs = mutableListOf(0.06f, 0.45f)
     var calibViews = mutableListOf<FrameLayout>()
     var paramsCalibs = mutableListOf<WindowManager.LayoutParams>()
     lateinit var calibControles: LinearLayout
@@ -70,6 +70,8 @@ class OverlayService : Service() {
     var reader: ImageReader? = null
     var vdisplay: VirtualDisplay? = null
     var processando = false
+    var esperandoAmareloSumir = false
+    var ultimoNomeAmarelo = ""
     val handler = Handler(Looper.getMainLooper())
     val vermelhos = setOf(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36)
     fun corNumero(n: Int): Int {
@@ -139,7 +141,7 @@ class OverlayService : Service() {
             btnLeitura.setOnClickListener {
                 leituraAtiva = !leituraAtiva
                 btnLeitura.text = if (leituraAtiva) "⏸ PAUSAR" else "▶ LER"
-                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; erroJaApitouPos = -1; layoutUlt.removeAllViews() }
+                if (leituraAtiva) { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); entradaColunas = null; entradaNumero = -1; aguardandoErro = false; erroJaApitouPos = -1; esperandoAmareloSumir = false; ultimoNomeAmarelo = ""; layoutUlt.removeAllViews(); txtEntrada.text = "ESPERANDO AMARELO..."; txtEntrada.setTextColor(Color.YELLOW) }
             }
             val btnDesfazer = botaoGrande("DESFAZER")
             btnDesfazer.setOnClickListener {
@@ -150,7 +152,7 @@ class OverlayService : Service() {
                 }
             }
             val btnLimpar = botaoGrande("LIMPA")
-            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; erroJaApitouPos = -1; atualizar() }
+            btnLimpar.setOnClickListener { historico.clear(); grupoAnterior.clear(); marcaAnterior.clear(); grupoAtual.clear(); green = 0; red = 0; redSeq = 0; redMax = 0; g1 = 0; g2 = 0; g3 = 0; entradaColunas = null; entradaNumero = -1; posEntrada = -1; aguardandoErro = false; erroJaApitouPos = -1; esperandoAmareloSumir = false; atualizar() }
             btnPasta = botaoGrande("📁 PASTA")
             btnPasta.setOnClickListener {
                 pastaAberta = !pastaAberta
@@ -203,7 +205,7 @@ class OverlayService : Service() {
             }
             linhaUlt.addView(scrollHist)
             view.addView(linhaUlt)
-            txtEntrada = TextView(this).apply { text = "AGUARDANDO..."; setTextColor(Color.YELLOW); textSize = 18f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER }
+            txtEntrada = TextView(this).apply { text = "ESPERANDO AMARELO..."; setTextColor(Color.YELLOW); textSize = 18f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER }
             txtStats = TextView(this).apply { text = "GREEN 0 RED 0 0%"; setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER }
             gridNumeros = GridLayout(this).apply { columnCount = 10; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
             scrollPasta = ScrollView(this).apply {
@@ -222,17 +224,20 @@ class OverlayService : Service() {
     fun criarUmQuadrado(idx: Int) {
         try {
             val metrics = resources.displayMetrics
-            val cor = if (idx == quadradoSelecionado) Color.parseColor("#FFEB3B") else Color.parseColor("#00E676")
-            val borda = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(5, cor); setColor(Color.parseColor("#2200E676")); cornerRadius = 8f }
+            // AMARELO = amarelo, NUMEROS = verde
+            val corBorda = if (idx == 0) Color.parseColor("#FFEB3B") else Color.parseColor("#00E676")
+            val corFundo = if (idx == 0) "#33FFEB3B" else "#2200E676"
+            val borda = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(5, corBorda); setColor(Color.parseColor(corFundo)); cornerRadius = 8f }
             val v = FrameLayout(this).apply { background = borda }
             val lbl = TextView(this).apply {
-                text = "${idx+1}"; textSize = 14f; setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                text = nomesQuadrados.getOrElse(idx) { "Q${idx+1}" }; textSize = 14f; setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
                 setBackgroundColor(Color.parseColor("#AA000000"))
-                layoutParams = FrameLayout.LayoutParams(56, 56, Gravity.TOP or Gravity.START)
+                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, 56, Gravity.TOP or Gravity.START).apply { setMargins(4,4,4,4) }
+                setPadding(10, 4, 10, 4)
             }
             v.addView(lbl)
             val alca = TextView(this).apply {
-                text = "↘"; textSize = 20f; setTextColor(cor); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                text = "↘"; textSize = 20f; setTextColor(corBorda); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
                 setBackgroundColor(Color.parseColor("#AA000000"))
                 layoutParams = FrameLayout.LayoutParams(80, 80, Gravity.BOTTOM or Gravity.END)
             }
@@ -242,7 +247,7 @@ class OverlayService : Service() {
             v.setOnTouchListener { _, ev ->
                 if (quadradoTravado) return@setOnTouchListener true
                 quadradoSelecionado = idx
-                atualizarCoresCalib(); atualizarTextoSelecionado()
+                atualizarTextoSelecionado()
                 when (ev.action) {
                     MotionEvent.ACTION_DOWN -> {
                         val lx = ev.x; val ly = ev.y
@@ -283,35 +288,27 @@ class OverlayService : Service() {
         } catch (e: Exception) { }
     }
     fun adicionarQuadrado() {
-        if (cropXs.size >= 20) return
-        val ultimoY = if (cropYs.isEmpty()) 0.28f else cropYs.last() + 0.06f
-        cropXs.add(0.01f); cropYs.add(ultimoY.coerceAtMost(0.85f)); cropWs.add(0.11f); cropHs.add(0.055f)
+        if (cropXs.size >= 5) return
+        cropXs.add(0.01f); cropYs.add(0.50f); cropWs.add(0.20f); cropHs.add(0.08f)
+        nomesQuadrados = nomesQuadrados + "EXTRA ${cropXs.size}"
         criarUmQuadrado(cropXs.size - 1)
         quadradoSelecionado = cropXs.size - 1
-        atualizarCoresCalib(); atualizarTextoSelecionado(); atualizarTextoQtd()
+        atualizarTextoSelecionado(); atualizarTextoQtd()
     }
     fun removerQuadrado() {
-        if (cropXs.size <= 1) return
+        if (cropXs.size <= 2) return
         val idx = cropXs.size - 1
         try { wm.removeView(calibViews[idx]) } catch (_: Exception) {}
         calibViews.removeAt(idx); paramsCalibs.removeAt(idx)
         cropXs.removeAt(idx); cropYs.removeAt(idx); cropWs.removeAt(idx); cropHs.removeAt(idx)
         quadradoSelecionado = (quadradoSelecionado).coerceIn(0, cropXs.size - 1)
-        atualizarCoresCalib(); atualizarTextoSelecionado(); atualizarTextoQtd()
-    }
-    fun atualizarCoresCalib() {
-        try {
-            for (i in calibViews.indices) {
-                val cor = if (i == quadradoSelecionado) Color.parseColor("#FFEB3B") else Color.parseColor("#00E676")
-                calibViews[i].background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setStroke(5, cor); setColor(Color.parseColor("#2200E676")); cornerRadius = 8f }
-            }
-        } catch (_: Exception) {}
+        atualizarTextoSelecionado(); atualizarTextoQtd()
     }
     fun atualizarTextoSelecionado() {
-        try { if (::txtQualQuadrado.isInitialized) txtQualQuadrado.text = "Q ${quadradoSelecionado+1} / ${cropXs.size} - arraste, puxe ↘ p/ tamanho" } catch (_: Exception) {}
+        try { if (::txtQualQuadrado.isInitialized) txtQualQuadrado.text = "${nomesQuadrados.getOrElse(quadradoSelecionado){"Q${quadradoSelecionado+1}"}} selecionado - arraste, puxe ↘ p/ tamanho" } catch (_: Exception) {}
     }
     fun atualizarTextoQtd() {
-        try { if (::txtQtd.isInitialized) txtQtd.text = "${cropXs.size} QUADRADINHOS" } catch (_: Exception) {}
+        try { if (::txtQtd.isInitialized) txtQtd.text = "${cropXs.size} QUADRADOS" } catch (_: Exception) {}
     }
     fun mostrarControlesCalib() {
         try {
@@ -321,12 +318,11 @@ class OverlayService : Service() {
                 setBackgroundColor(Color.parseColor("#E6000000"))
                 setPadding(8, 6, 8, 6)
             }
-            txtQualQuadrado = TextView(this).apply { text = "Q 1 / ${cropXs.size} - arraste, puxe ↘ p/ tamanho"; setTextColor(Color.YELLOW); textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER }
+            txtQualQuadrado = TextView(this).apply { text = "AMARELO selecionado - arraste, puxe ↘ p/ tamanho"; setTextColor(Color.YELLOW); textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER }
             calibControles.addView(txtQualQuadrado)
-            // LINHA + / - PRA ADICIONAR QUADRADO + QTD
             val linhaQtd = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             val bMenosQ = botaoCalib("- Q"); bMenosQ.setOnClickListener { removerQuadrado() }
-            txtQtd = TextView(this).apply { text = "${cropXs.size} QUADRADINHOS"; setTextColor(Color.WHITE); textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, 95, 1f) }
+            txtQtd = TextView(this).apply { text = "${cropXs.size} QUADRADOS"; setTextColor(Color.WHITE); textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, 95, 1f) }
             val bMaisQ = botaoCalib("+ Q"); bMaisQ.setOnClickListener { adicionarQuadrado() }
             linhaQtd.addView(bMenosQ); linhaQtd.addView(txtQtd); linhaQtd.addView(bMaisQ)
             calibControles.addView(linhaQtd)
@@ -346,7 +342,6 @@ class OverlayService : Service() {
             }
             linha2.addView(bMenos); linha2.addView(bMais); linha2.addView(btnTravar)
             calibControles.addView(linha1); calibControles.addView(linha2)
-            // PAINEL COMPACTO - nao tapa o botao de reiniciar la embaixo
             paramsControles = WindowManager.LayoutParams((metrics.widthPixels * 0.94).toInt(), WindowManager.LayoutParams.WRAP_CONTENT, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; x = 0; y = 20 }
             wm.addView(calibControles, paramsControles)
         } catch (e: Exception) { }
@@ -374,6 +369,19 @@ class OverlayService : Service() {
             wm.updateViewLayout(calibViews[i], paramsCalibs[i])
         } catch (e: Exception) { }
     }
+    fun lerQuadradoTexto(idx: Int, bmpFull: Bitmap, callback: (String) -> Unit) {
+        try {
+            val x0 = (bmpFull.width * cropXs[idx]).toInt().coerceIn(0, bmpFull.width - 10)
+            val y0 = (bmpFull.height * cropYs[idx]).toInt().coerceIn(0, bmpFull.height - 10)
+            val wCrop = (bmpFull.width * cropWs[idx]).toInt()
+            val hCrop = (bmpFull.height * cropHs[idx]).toInt()
+            val bmp = Bitmap.createBitmap(bmpFull, x0, y0, wCrop.coerceAtMost(bmpFull.width - x0), hCrop.coerceAtMost(bmpFull.height - y0))
+            val bmpZoom = Bitmap.createScaledBitmap(bmp, bmp.width * 3, bmp.height * 3, true)
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bmpZoom, 0))
+                .addOnSuccessListener { vt -> callback(vt.text.trim()) }
+                .addOnFailureListener { callback("") }
+        } catch (e: Exception) { callback("") }
+    }
     fun iniciarTesteCalib() {
         handler.postDelayed(object : Runnable {
             override fun run() {
@@ -382,23 +390,6 @@ class OverlayService : Service() {
                 handler.postDelayed(this, 1500)
             }
         }, 500)
-    }
-    fun lerUmQuadrado(idx: Int, bmpFull: Bitmap, callback: (Int?) -> Unit) {
-        try {
-            val x0 = (bmpFull.width * cropXs[idx]).toInt().coerceIn(0, bmpFull.width - 10)
-            val y0 = (bmpFull.height * cropYs[idx]).toInt().coerceIn(0, bmpFull.height - 10)
-            val wCrop = (bmpFull.width * cropWs[idx]).toInt()
-            val hCrop = (bmpFull.height * cropHs[idx]).toInt()
-            val bmp = Bitmap.createBitmap(bmpFull, x0, y0, wCrop.coerceAtMost(bmpFull.width - x0), hCrop.coerceAtMost(bmpFull.height - y0))
-            val bmpZoom = Bitmap.createScaledBitmap(bmp, bmp.width * 4, bmp.height * 4, true)
-            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).process(InputImage.fromBitmap(bmpZoom, 0))
-                .addOnSuccessListener { vt ->
-                    var txt = vt.text.trim().uppercase().replace("O","0").replace("Q","0").replace("D","0")
-                    txt = txt.replace(Regex("[^0-9]"), "")
-                    val n = if (txt.length in 1..2) txt.toIntOrNull() else null
-                    callback(if (n != null && n in 0..36) n else null)
-                }.addOnFailureListener { callback(null) }
-        } catch (e: Exception) { callback(null) }
     }
     fun lerTesteCalib() {
         if (processando) return
@@ -413,30 +404,14 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val lista = mutableListOf<Int>()
-            fun lerProximo(idx: Int) {
-                if (idx >= cropXs.size) {
-                    layoutUlt.removeAllViews()
-                    for (n in lista) {
-                        val caixa = TextView(this).apply {
-                            text = "$n"; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-                            setBackgroundColor(corFundoNumero(n)); setPadding(8, 4, 8, 4)
-                            val p = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); p.setMargins(2, 0, 2, 0); layoutParams = p
-                        }
-                        layoutUlt.addView(caixa)
-                    }
-                    try { scrollHist.post { scrollHist.fullScroll(View.FOCUS_LEFT) } } catch (_: Exception) {}
-                    txtEntrada.text = if (quadradoTravado) "🔒 TRAVADO - ${lista.size} numeros" else "TESTE: ajuste ate bater - ${lista.joinToString(" ")}"
-                    txtEntrada.setTextColor(if (quadradoTravado) Color.parseColor("#FFEB3B") else Color.parseColor("#00E676"))
+            lerQuadradoTexto(0, bmpFull) { txtAmarelo ->
+                lerQuadradoTexto(1, bmpFull) { txtNumeros ->
+                    val numeros = Regex("\\b(0|[1-9]|[12][0-9]|3[0-6])\\b").findAll(txtNumeros.replace("\n"," ")).mapNotNull { it.value.toIntOrNull() }.filter { it in 0..36 }.take(15)
+                    txtEntrada.text = "AMARELO: [$txtAmarelo] | NUMEROS: ${numeros.joinToString(" ")}"
+                    txtEntrada.setTextColor(if (txtAmarelo.isNotEmpty()) Color.parseColor("#FFEB3B") else Color.WHITE)
                     processando = false
-                    return
-                }
-                lerUmQuadrado(idx, bmpFull) { n ->
-                    if (n != null) lista.add(n)
-                    lerProximo(idx + 1)
                 }
             }
-            lerProximo(0)
         } catch (e: Exception) {
             processando = false
             try { img.close() } catch (_: Exception) {}
@@ -454,7 +429,7 @@ class OverlayService : Service() {
             for (v in calibViews) wm.removeView(v)
             calibViews.clear(); paramsCalibs.clear()
             if (::calibControles.isInitialized) wm.removeView(calibControles)
-            txtEntrada.text = "AGUARDANDO..."
+            txtEntrada.text = "ESPERANDO AMARELO..."
             txtEntrada.setTextColor(Color.YELLOW)
         } catch (e: Exception) { }
     }
@@ -468,7 +443,7 @@ class OverlayService : Service() {
             }, handler)
             vdisplay = projection?.createVirtualDisplay("robo", w, h, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null)
             handler.postDelayed(object : Runnable {
-                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 1000) }
+                override fun run() { try { if (leituraAtiva) lerTela() } catch (e: Exception) {}; handler.postDelayed(this, 800) }
             }, 800)
         } catch (e: Exception) { }
     }
@@ -485,10 +460,31 @@ class OverlayService : Service() {
             val bmpFull = Bitmap.createBitmap(img.width + rowPadding / pixelStride, img.height, Bitmap.Config.ARGB_8888)
             bmpFull.copyPixelsFromBuffer(buffer)
             img.close()
-            val listaTopoPraBaixo = mutableListOf<Int>()
-            fun lerProximo(idx: Int) {
-                if (idx >= cropXs.size) {
-                    if (listaTopoPraBaixo.size >= 3) {
+            // 1 - LE O QUADRADO AMARELO PRIMEIRO
+            lerQuadradoTexto(0, bmpFull) { txtAmarelo ->
+                val temAmarelo = txtAmarelo.length >= 2
+                if (!temAmarelo) {
+                    // Amarelo sumiu, libera pra pegar o proximo
+                    esperandoAmareloSumir = false
+                    processando = false
+                    return@lerQuadradoTexto
+                }
+                if (esperandoAmareloSumir) {
+                    // Ja pegou esse ganhador, espera ele sumir
+                    processando = false
+                    return@lerQuadradoTexto
+                }
+                if (txtAmarelo == ultimoNomeAmarelo) {
+                    processando = false
+                    return@lerQuadradoTexto
+                }
+                // 2 - AMARELO APARECEU = NUMERO NOVO! LE OS NUMEROS AGORA
+                ultimoNomeAmarelo = txtAmarelo
+                esperandoAmareloSumir = true
+                lerQuadradoTexto(1, bmpFull) { txtNumeros ->
+                    val listaTopoPraBaixo = Regex("\\b(0|[1-9]|[12][0-9]|3[0-6])\\b").findAll(txtNumeros.replace("\n"," ")).mapNotNull { it.value.toIntOrNull() }.filter { it in 0..36 }.take(15)
+                    if (listaTopoPraBaixo.isNotEmpty()) {
+                        // Topo = mais novo, inverte pra cronologico
                         val listaCronologica = listaTopoPraBaixo.reversed()
                         if (historico.isEmpty()) {
                             historico.addAll(listaCronologica)
@@ -506,18 +502,20 @@ class OverlayService : Service() {
                             if (novos != null && novos.isNotEmpty()) {
                                 for (n in novos) { historico.add(n); processarAba3(n) }
                                 atualizar()
+                            } else {
+                                // Se nao achou por comparacao, pega so o primeiro da lista (o mais novo)
+                                val maisNovo = listaTopoPraBaixo.first()
+                                if (historico.lastOrNull() != maisNovo) {
+                                    historico.add(maisNovo); processarAba3(maisNovo); atualizar()
+                                }
                             }
                         }
+                        txtEntrada.text = "GANHADOR: $txtAmarelo - NOVO: ${listaTopoPraBaixo.first()}"
+                        txtEntrada.setTextColor(Color.parseColor("#FFEB3B"))
                     }
                     processando = false
-                    return
-                }
-                lerUmQuadrado(idx, bmpFull) { n ->
-                    if (n != null) listaTopoPraBaixo.add(n)
-                    lerProximo(idx + 1)
                 }
             }
-            lerProximo(0)
         } catch (e: Exception) {
             processando = false
             try { img.close() } catch (_: Exception) {}
@@ -597,8 +595,11 @@ class OverlayService : Service() {
                 txtEntrada.text = "👉 JOGAR COL " + entradaColunas!!.joinToString(" e ") + " (erro $entradaNumero)"
                 txtEntrada.setTextColor(Color.parseColor("#00E676"))
             } else {
-                txtEntrada.text = "AGUARDANDO..."
-                txtEntrada.setTextColor(Color.YELLOW)
+                // Mantem o texto do ganhador se tiver, senao aguardando
+                if (!txtEntrada.text.startsWith("GANHADOR")) {
+                    txtEntrada.text = "ESPERANDO AMARELO..."
+                    txtEntrada.setTextColor(Color.YELLOW)
+                }
             }
             txtStats.text = "GREEN $green RED $red $acerto%"
             gridNumeros.removeAllViews()
